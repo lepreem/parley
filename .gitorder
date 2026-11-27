@@ -70,5 +70,6 @@ senior_project/input/*
 senior_project/output/*
 *.md
 *.excalidraw
+bun.lock
 package-lock.json
 skills-lock.json

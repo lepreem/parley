@@ -1,6 +1,6 @@
 # Backend architecture
 
-A monolith. Everything under `backend/` is a single npm package
+A monolith. Everything under `backend/` is a single package
 (`@parley/cloud`) that runs as one process, `api`:
 
 - the HTTP service clients talk to, with job updates pushed over server-sent
@@ -277,19 +277,19 @@ Deploys build the database from the migrations in `drizzle/`, through the
 `migrate` one-shot (`dist/migrate.js`), never from `schema.ts` directly. So
 a change to `schema.ts` comes with its migration:
 
-1. Edit `src/db/schema.ts`. `npm run db` (push) is fine for trying it on
+1. Edit `src/db/schema.ts`. `bun run db` (push) is fine for trying it on
    your own database.
-2. `npm run db:generate`, and commit the new file in `drizzle/` with the
+2. `bun run db:generate`, and commit the new file in `drizzle/` with the
    change. `test/unit/migrations.test.ts` fails until you do.
 
 What `schema.ts` can't express, such as the triggers above, goes in a
-migration written by hand: `npm run db:generate -- --custom --name <name>`
-makes the empty file. Push doesn't apply those, so run `npm run db:migrate`
+migration written by hand: `bun run db:generate -- --custom --name <name>`
+makes the empty file. Push doesn't apply those, so run `bun run db:migrate`
 for them; add the file to `HANDWRITTEN_MIGRATIONS` in
 `test/helpers/schemaSql.ts` so the integration suites get it too.
 
 A database made with push rather than migrations (the existing ones were)
-needs `npm run db:baseline` once before its first `migrate`: it checks the
+needs `bun run db:baseline` once before its first `migrate`: it checks the
 schema is all there and records the migrations as applied.
 
 ## Why transcription runs in the API

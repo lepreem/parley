@@ -50,24 +50,29 @@ const YT_DLP_BUILDS: Partial<Record<string, { file: string; sha256: string }>> =
     },
   };
 
-/** The npm this script was started with, `npm run stage`, on any platform. */
-function npm(args: string[], cwd: string) {
-  const cli = process.env.npm_execpath;
-  if (!cli) throw new Error("Run this through npm: npm run stage");
-  execFileSync(process.execPath, [cli, ...args], { cwd, stdio: "inherit" });
+/**
+ * The repo's workspace is Bun's, so its builds and installs go through Bun,
+ * which has to be on PATH. desktop/ itself is a separate npm package.
+ */
+function bun(args: string[], cwd: string) {
+  execFileSync("bun", args, {
+    cwd,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
 }
 
 function buildClientAndServer() {
-  npm(["run", "build", "--prefix", "client"], root);
-  npm(["run", "build", "--prefix", "servers/local"], root);
+  bun(["run", "--cwd", "client", "build"], root);
+  bun(["run", "--cwd", "servers/local", "build"], root);
 }
 
-/** Every workspace's package.json, which `npm ci` wants to match the lockfile. */
+/** Every workspace's package.json, which Bun checks the lockfile against. */
 function workspaceManifests(): string[] {
   const { workspaces } = JSON.parse(
     readFileSync(path.join(root, "package.json"), "utf8"),
   ) as { workspaces: string[] };
-  return ["package.json", "package-lock.json"].concat(
+  return ["package.json", "bun.lock", "bunfig.toml"].concat(
     workspaces.map((workspace) => path.join(workspace, "package.json")),
   );
 }
@@ -77,14 +82,14 @@ async function installServerPackages() {
   for (const file of workspaceManifests()) {
     await cp(path.join(root, file), path.join(copy, file));
   }
-  npm(
+  bun(
     [
-      "ci",
-      "--omit=dev",
+      "install",
+      "--frozen-lockfile",
+      "--production",
       "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      "--workspace=@parley/local",
+      "--filter",
+      "@parley/local",
     ],
     copy,
   );
@@ -102,7 +107,7 @@ async function installServerPackages() {
       verbatimSymlinks: true,
     },
   );
-  // A package npm couldn't hoist, because something else needs another version.
+  // A package Bun couldn't hoist, because something else needs another version.
   const nested = path.join(copy, "servers", "local", "node_modules");
   if (existsSync(nested)) {
     await cp(nested, path.join(serverDir, "node_modules"), {
@@ -113,12 +118,14 @@ async function installServerPackages() {
   }
   // The one install script the server needs: it downloads this platform's
   // ffmpeg, which the server checks against its pinned sha256 before running.
-  // Run in the copy's place, so its root package.json is the server's own.
   await writeFile(
     path.join(serverDir, "package.json"),
     `${JSON.stringify({ name: "parley-server", private: true, type: "module" }, null, 2)}\n`,
   );
-  npm(["rebuild", "ffmpeg-static"], serverDir);
+  execFileSync(process.execPath, ["install.js"], {
+    cwd: path.join(serverDir, "node_modules", "ffmpeg-static"),
+    stdio: "inherit",
+  });
   await rm(copy, { recursive: true, force: true });
   await pruneWhisperBuilds();
   await removeWhatTheServerDoesNotUse();
@@ -145,7 +152,7 @@ async function removeCommandLinks(modules: string) {
 }
 
 /**
- * npm brings along the optional peers of other workspaces' packages, like Vite
+ * The install can bring along the optional peers of other workspaces' packages, like Vite
  * and its compilers. Only what the server's own dependencies lead to stays.
  */
 async function removeWhatTheServerDoesNotUse() {

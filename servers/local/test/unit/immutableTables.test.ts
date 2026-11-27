@@ -57,7 +57,7 @@ function guardedTables(): Set<string> {
 //   BEGIN
 //     SELECT RAISE(ABORT, '<table> rows are immutable: delete and insert instead');
 //   END;
-// in a migration from `npx drizzle-kit generate --custom --name <name>`.
+// in a migration from `bunx drizzle-kit generate --custom --name <name>`.
 describe("written-once tables", () => {
   it("each refuse updates", () => {
     const guarded = guardedTables();

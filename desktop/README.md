@@ -8,8 +8,8 @@ own: Claude Code or Codex, either is enough. If neither is ready, the window
 offers to install Claude Code with Anthropic's installer or to sign in; someone
 who uses Codex installs it and runs `codex login` themselves.
 
-It isn't one of the repo's npm workspaces, so Electron stays out of the cloud
-image and out of every other install.
+It isn't one of the repo's Bun workspaces (it installs with npm), so Electron
+stays out of the cloud image and out of every other install.
 
 ## How it fits together
 
@@ -38,7 +38,7 @@ Everything it keeps is in `~/.parley`, the same as a server started by hand.
 
 ## Building
 
-From the repo root, after the root's `npm install`:
+From the repo root, after the root's `bun install` (staging needs Bun on PATH):
 
 ```sh
 npm install --prefix desktop

@@ -7,15 +7,17 @@ Create git worktrees from this checkout as ../summarizer-<feature>, on a branch 
 Gitignored setup doesn't come with the worktree. From inside the new worktree:
 
     ln -s ../../../summarizer/servers/cloud/.env servers/cloud/.env
-    npm install
+    bun install
 
-The repo is one npm workspace, so that installs the client, both servers and the two packages under packages/. In the sandbox, run `npx -y npm@11.14.1 install --ignore-scripts` and then `npx -y npm@11.14.1 rebuild mise ffmpeg-static` (ffmpeg-static downloads its ffmpeg in an install script): the sandbox's system npm fails on this mount, and the root's prepare script would rewrite the git hooks every worktree shares.
+The repo is one Bun workspace, so that installs the client, both servers and the two packages under packages/. Bun only installs packages and runs scripts; everything runs on Node. Tests are `bun run test`, never `bun test`, which is Bun's own test runner. A dependency's install script runs only if `trustedDependencies` in package.json lists it, so a new package that needs one goes there.
+
+In the sandbox, run it as `SKIP_INSTALL_SIMPLE_GIT_HOOKS=1 bun install`: the root's prepare script would otherwise rewrite the git hooks every worktree shares. It reports blocked postinstalls for esbuild and @openrouter/sdk; neither needs one. Bun's cache, `BUN_INSTALL_CACHE_DIR` in /etc/sandbox-persistent.sh, sits in the worktrees' parent folder, on the same disk, so each worktree's node_modules is hard links to it rather than another copy.
 
 Remove a finished worktree with `git worktree remove ../summarizer-<feature>`, not by deleting the folder.
 
 ## Checks
 
-`npm run knip` from the root finds unused files, exports and dependencies. Open work is in [TODO.md](TODO.md).
+`bun run knip` from the root finds unused files, exports and dependencies. Open work is in [TODO.md](TODO.md).
 
 ## Testing in a browser
 

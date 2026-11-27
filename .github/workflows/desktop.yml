@@ -15,7 +15,9 @@ on:
       - client/**
       - servers/local/**
       - packages/**
-      - package-lock.json
+      - package.json
+      - bun.lock
+      - bunfig.toml
       - .github/workflows/desktop.yml
   workflow_dispatch:
 
@@ -46,6 +48,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
+      # The repo's workspace installs with Bun; desktop/ is its own npm package.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
 
       - name: Tag matches the app's version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -55,7 +61,7 @@ jobs:
 
       - name: Install
         run: |
-          npm ci --ignore-scripts
+          bun install --frozen-lockfile --ignore-scripts
           npm ci --ignore-scripts --prefix desktop
 
       - name: Test
@@ -76,7 +82,7 @@ jobs:
         run: |
           bin="$GITHUB_WORKSPACE/desktop/build/bin/yt-dlp"
           if [ "$RUNNER_OS" = Windows ]; then bin="$bin.exe"; fi
-          YT_DLP_PATH="$bin" npx vitest run test/unit/ytDlp.test.ts test/integration/ytDlpSignedOut.test.ts
+          YT_DLP_PATH="$bin" bunx vitest run test/unit/ytDlp.test.ts test/integration/ytDlpSignedOut.test.ts
 
       - name: What a Linux window needs
         if: runner.os == 'Linux'

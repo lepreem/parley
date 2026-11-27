@@ -137,7 +137,7 @@ services:
       CHAT_TOKENS: ${CHAT_TOKENS:-150}
       TITLE_MS: ${TITLE_MS:-600}
       TRANSCRIBE_MS: ${TRANSCRIBE_MS:-5000}
-    # Off the dev ports, so the stack runs beside `npm run dev`.
+    # Off the dev ports, so the stack runs beside `bun run dev`.
     ports:
       - "4100:4000"
     healthcheck:
@@ -166,7 +166,7 @@ services:
       dockerfile: servers/cloud/backend/Dockerfile
       target: builder
     working_dir: /repo/servers/cloud/backend
-    command: ["npx", "drizzle-kit", "push", "--force"]
+    command: ["bunx", "drizzle-kit", "push", "--force"]
     environment:
       DATABASE_URL: postgres://postgres:loadtest@db:5432/postgres
       DOPPLER_PROJECT: loadtest
