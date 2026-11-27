@@ -58,7 +58,7 @@ const FLOORS: [text: string, on: string, floor: number][] = [
   ["signal", "canvas", 3],
 ];
 
-/** The tokens a palette sets. Everything else is the shared neutrals. */
+/** The tokens every palette sets. */
 const ACCENT = [
   "--on-signal",
   "--signal",
@@ -66,6 +66,13 @@ const ACCENT = [
   "--signal-strong",
   "--signal-tint",
 ];
+
+/**
+ * The backgrounds and borders a palette may tint with its hue, all of them or
+ * none. Text is never among them: it stays the shared neutrals in every
+ * palette.
+ */
+const SURFACES = ["--canvas", "--line", "--line-strong", "--sunk", "--surface"];
 
 const SELECTORS = {
   light: (match: string) => `[data-theme${match}]`,
@@ -92,14 +99,16 @@ describe("themes.css", () => {
 
   for (const { id } of THEMES) {
     for (const mode of ["light", "dark"] as const) {
-      it(`gives ${id} only the accent, readable, in ${mode}`, () => {
+      it(`gives ${id} an accent and neutral text, readable, in ${mode}`, () => {
         const base = palettes.find(
           (found) => found.selector === SELECTORS[mode](""),
         );
         const block = palettes.find(
           (found) => found.selector === SELECTORS[mode](`="${id}"`),
         );
-        expect(block?.tokens).toEqual(ACCENT);
+        expect([ACCENT, [...ACCENT, ...SURFACES].sort()]).toContainEqual(
+          block?.tokens,
+        );
         const values = new Map([
           ...(base?.values ?? []),
           ...(block?.values ?? []),

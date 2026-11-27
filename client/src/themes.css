@@ -1,8 +1,9 @@
 /*
- * The neutrals first, then the palettes. Every palette shares the same plain
- * greys for backgrounds, borders and text, so picking one changes only the
- * accent: buttons, links, focus rings, the chosen row. Text stays white on
- * dark and near-black on light whatever the palette.
+ * The neutrals first, then the palettes. A palette sets the accent (buttons,
+ * links, focus rings, the chosen row) and may tint the backgrounds and
+ * borders faintly with its hue, at the neutrals' lightness. Text is never
+ * tinted: it stays white on dark and near-black on light whatever the
+ * palette. Graphite keeps the plain greys.
  *
  * The selectors match any element with data-theme, so a settings preview can
  * show another palette inside the page.
@@ -14,8 +15,9 @@
  * it.
  *
  * themes.test.ts checks the neutral blocks set every token but the accent
- * ones, each palette sets the accent ones and nothing else, in light and dark,
- * and that text on each surface meets its contrast floor. Colours are oklch()
+ * ones, each palette sets the accent ones plus either all the surface ones or
+ * none, never text, in light and dark, and that text on each surface meets
+ * its contrast floor. Colours are oklch()
  * so the test can read them.
  */
 
@@ -58,6 +60,12 @@
   --signal-tint: oklch(0.95 0.025 187);
   --signal-ink: oklch(0.52 0.086 187);
   --on-signal: oklch(1 0 0);
+
+  --canvas: oklch(0.982 0.008 200);
+  --surface: oklch(0.997 0.003 200);
+  --sunk: oklch(0.96 0.01 200);
+  --line: oklch(0.9 0.014 200);
+  --line-strong: oklch(0.81 0.018 200);
 }
 
 .dark[data-theme="studio"],
@@ -67,6 +75,12 @@
   --signal-tint: oklch(0.3 0.045 187);
   --signal-ink: oklch(0.76 0.095 187);
   --on-signal: oklch(0.18 0 0);
+
+  --canvas: oklch(0.18 0.016 200);
+  --surface: oklch(0.22 0.018 200);
+  --sunk: oklch(0.155 0.014 200);
+  --line: oklch(0.3 0.02 200);
+  --line-strong: oklch(0.39 0.022 200);
 }
 
 [data-theme="paper"] {
@@ -75,6 +89,12 @@
   --signal-tint: oklch(0.94 0.04 78);
   --signal-ink: oklch(0.5 0.11 55);
   --on-signal: oklch(0.2 0 0);
+
+  --canvas: oklch(0.982 0.0072 75);
+  --surface: oklch(0.997 0.0027 75);
+  --sunk: oklch(0.96 0.009 75);
+  --line: oklch(0.9 0.0126 75);
+  --line-strong: oklch(0.81 0.0162 75);
 }
 
 .dark[data-theme="paper"],
@@ -84,6 +104,12 @@
   --signal-tint: oklch(0.31 0.05 65);
   --signal-ink: oklch(0.8 0.12 72);
   --on-signal: oklch(0.18 0 0);
+
+  --canvas: oklch(0.18 0.0144 75);
+  --surface: oklch(0.22 0.0162 75);
+  --sunk: oklch(0.155 0.0126 75);
+  --line: oklch(0.3 0.018 75);
+  --line-strong: oklch(0.39 0.0198 75);
 }
 
 [data-theme="graphite"] {
@@ -109,6 +135,12 @@
   --signal-tint: oklch(0.94 0.032 145);
   --signal-ink: oklch(0.47 0.095 148);
   --on-signal: oklch(1 0 0);
+
+  --canvas: oklch(0.982 0.0068 150);
+  --surface: oklch(0.997 0.0026 150);
+  --sunk: oklch(0.96 0.0085 150);
+  --line: oklch(0.9 0.0119 150);
+  --line-strong: oklch(0.81 0.0153 150);
 }
 
 .dark[data-theme="forest"],
@@ -118,6 +150,12 @@
   --signal-tint: oklch(0.3 0.045 148);
   --signal-ink: oklch(0.78 0.1 140);
   --on-signal: oklch(0.18 0 0);
+
+  --canvas: oklch(0.18 0.0136 150);
+  --surface: oklch(0.22 0.0153 150);
+  --sunk: oklch(0.155 0.0119 150);
+  --line: oklch(0.3 0.017 150);
+  --line-strong: oklch(0.39 0.0187 150);
 }
 
 [data-theme="plum"] {
@@ -126,6 +164,12 @@
   --signal-tint: oklch(0.945 0.03 300);
   --signal-ink: oklch(0.47 0.14 300);
   --on-signal: oklch(1 0 0);
+
+  --canvas: oklch(0.982 0.0068 300);
+  --surface: oklch(0.997 0.0026 300);
+  --sunk: oklch(0.96 0.0085 300);
+  --line: oklch(0.9 0.0119 300);
+  --line-strong: oklch(0.81 0.0153 300);
 }
 
 .dark[data-theme="plum"],
@@ -135,4 +179,10 @@
   --signal-tint: oklch(0.31 0.06 300);
   --signal-ink: oklch(0.78 0.12 305);
   --on-signal: oklch(0.18 0 0);
+
+  --canvas: oklch(0.18 0.0136 300);
+  --surface: oklch(0.22 0.0153 300);
+  --sunk: oklch(0.155 0.0119 300);
+  --line: oklch(0.3 0.017 300);
+  --line-strong: oklch(0.39 0.0187 300);
 }
