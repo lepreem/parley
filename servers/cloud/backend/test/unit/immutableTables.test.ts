@@ -81,7 +81,7 @@ const TOLERATED_UPDATES: Record<string, string[]> = {};
 // table that hangs off a message is part of it, and gets the trigger too:
 //   CREATE TRIGGER "<table>_immutable" BEFORE UPDATE ON "<table>"
 //     FOR EACH ROW EXECUTE FUNCTION "refuse_update"();
-// in a migration from `npm run db:generate -- --custom --name <name>`.
+// in a migration from `bun run db:generate -- --custom --name <name>`.
 describe("written-once tables", () => {
   it("each refuse updates", () => {
     const guarded = new Set(

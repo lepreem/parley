@@ -19,7 +19,7 @@ export const HANDWRITTEN_MIGRATIONS = [
  * export`, and the handwritten migrations' triggers on them, for the
  * integration suites to run in their own schema.
  *
- * drizzle-kit's bin.cjs isn't an exported path, and the npm workspace
+ * drizzle-kit's bin.cjs isn't an exported path, and the Bun workspace
  * installs drizzle-kit at the repo root rather than in this package, so it's
  * found beside the package's main entry instead of at a fixed path.
  */
