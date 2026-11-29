@@ -69,10 +69,10 @@ starting half-alive.
 Defined in `src/message-queue/queues.ts`, each named for what its consumer
 does with a message, with `yt_` on the ones only YouTube uploads go through:
 
-| Queue               | Producer → Consumer | Payload                          |
-| ------------------- | ------------------- | -------------------------------- |
-| `yt_fetch_captions` | api → api           | `{ audioUploadId, url, userId }` |
-| `transcribe_audio`  | api → api           | `{ audioUploadId }`              |
+| Queue                               | Producer → Consumer | Payload                          |
+| ----------------------------------- | ------------------- | -------------------------------- |
+| `yt_fetch_captions_single_consumer` | api → api           | `{ audioUploadId, url, userId }` |
+| `transcribe_audio`                  | api → api           | `{ audioUploadId }`              |
 
 The API publishes to both and consumes them too. A queue is what keeps an
 upload's job across a restart or deploy, and what holds back the ones over
@@ -82,10 +82,17 @@ Each consumer sets how many messages it works on at once,
 `mq.consume(queue, handler, { attempts, prefetch })`, 1 unless it says
 otherwise. `transcribe_audio` takes `getTranscriptionConcurrency()`
 (`src/transcription/transcribeJob.ts`): 40, under the 50 transcriptions Deepgram runs at
-once for a project. Every API instance together has to stay under that, so
-once there are several, each one's share comes from the load balancer.
-`yt_fetch_captions` stays at 1: Supadata's free plan answers one request a
-second, and each takes a couple of seconds.
+once for a project, divided by `API_INSTANCES` so every instance together
+stays under it. Captions go one at a time across every instance: their queue
+has RabbitMQ's single active consumer (`SINGLE_ACTIVE_CONSUMER_QUEUES`), so
+only one instance's consumer gets messages and another takes over if it
+goes. Supadata's free plan answers one request a second, and each takes a
+couple of seconds.
+
+Events for the GET /events streams don't go through a queue: `eventHub.send`
+broadcasts on the `server_events` fanout exchange, every instance listens on
+a queue of its own, and the one holding the user's streams writes the event.
+A job finishes on whichever instance took it, which needn't be the user's.
 
 Each consumer also sets how many attempts a message gets. A handler fails an attempt by
 throwing, and the next attempt runs 2 seconds later in the same process.
@@ -118,7 +125,7 @@ reconnects in-process; the platform's restart policy brings it back.
     └── GET /events: jobUpdated to the user's streams ──▶ browser
 ```
 
-A YouTube upload publishes `yt_fetch_captions` instead
+A YouTube upload publishes `yt_fetch_captions_single_consumer` instead
 (`src/transcription/youtubeCaptionsJob.ts`): the API fetches the video's
 captions from Supadata, which fetches them from its own IPs because YouTube
 blocks this server's, and saves them as the transcript. A video without
@@ -230,16 +237,26 @@ Production is one VPS running `servers/cloud/compose.yaml` with
 (`PORT`, which also carries its event stream) because Caddy dials it. Do not
 randomize it.
 
-Running more than one instance needs more than a replica count. Everything
-in `src/memory/` (`memory.<what>` in the code) lives in the process that
-wrote it: the model lists, the history text below, the rate limit counts, the
-session refreshes, and the replies being written, so a stop request or a
-reloaded page has to reach the instance writing the reply. Lint keeps new
-state in that folder. Event streams are per process too, in `src/sse/` (see
-the root TODO.md). The instances have to split the transcription concurrency between them (see
-[Message queues](#message-queues)), and each holds its own database
-connections out of the session pooler's fixed budget, so adding one means
-shrinking the pool in `src/db/pool.ts`.
+Everything in `src/memory/` (`memory.<what>` in the code) lives in the
+process that wrote it: the model lists, the history text below, the rate
+limit counts, the session refreshes, and the replies being written. Lint
+keeps new state in that folder. So with several instances, every request of
+one user has to reach the same one: a stop request or a reloaded page has to
+find the instance writing the reply. Caddy hashes the `caddy_route` cookie,
+which the API sets to the session's user beside the session cookie
+(`src/cookies/session.ts`), and sends `/auth/*` and guests by the client's
+address, since those limits count per address (`deploy/parley.caddy`). A
+guest gets no `caddy_route`: a new guest is one click away, so routed by
+user, one address's guests would be counted on several instances.
+`requireAuth` answers a request whose `caddy_route` isn't the account's
+user, or is there at all for a guest, with a 421 and the cookie put right,
+and the client sends it again.
+
+`API_INSTANCES` (`compose.prod.yaml`) is how many instances there are. It
+divides what they share: Deepgram's concurrency (see
+[Message queues](#message-queues)) and the deployed API's share of the
+session pooler (`databasePool` in `src/db/pool.ts`). What's left before
+adding one is in the root TODO.md.
 
 ### History text cache
 

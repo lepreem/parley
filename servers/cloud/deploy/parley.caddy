@@ -1,6 +1,26 @@
 # Parley's site on the server's shared proxy (proxy/). deploy.sh fills in the
 # domain, copies this into the proxy's sites/, and reloads Caddy. Caddy gets
 # and renews the HTTPS certificate itself.
+
+# How Caddy talks to the API, whichever way the request is routed below.
+(parley_api_proxy) {
+	# The API keys its auth rate limits on X-Real-IP (getClientIpKey in
+	# src/middleware/rateLimit.middleware.ts). This sets it rather than adding
+	# to it: whatever the client sent is replaced by the address that actually
+	# connected.
+	header_up X-Real-IP {remote_host}
+	# Event streams and streamed chat replies reach the browser as they're
+	# written, not when a buffer fills.
+	flush_interval -1
+	# Caddy closes an idle connection to the API before the API would
+	# (KEEP_ALIVE_TIMEOUT_MS in backend/src/index.ts), so it never sends a
+	# request on one the API is closing. Its default is 2 minutes, which
+	# outlasts the API's; keep this under the API's.
+	transport http {
+		keepalive 60s
+	}
+}
+
 __PARLEY_DOMAIN__ {
 	# Browser protections the API doesn't send itself:
 	# - HSTS: browsers only use HTTPS here from now on, so nobody on the network
@@ -23,21 +43,40 @@ __PARLEY_DOMAIN__ {
 		Permissions-Policy "camera=(), microphone=(self), geolocation=()"
 	}
 
-	reverse_proxy parley-api:3001 {
-		# The API keys its auth rate limits on X-Real-IP (getClientIpKey in
-		# src/middleware/rateLimit.middleware.ts). This sets it rather
-		# than adding to it: whatever the client sent is replaced by the
-		# address that actually connected.
-		header_up X-Real-IP {remote_host}
-		# Event streams and streamed chat replies reach the browser as they're
-		# written, not when a buffer fills.
-		flush_interval -1
-		# Caddy closes an idle connection to the API before the API would
-		# (KEEP_ALIVE_TIMEOUT_MS in backend/src/index.ts), so it never sends a
-		# request on one the API is closing. Its default is 2 minutes, which
-		# outlasts the API's; keep this under the API's.
-		transport http {
-			keepalive 60s
+	# Which API instance a request goes to. Every request of one user goes to
+	# the same one, because some of what the API keeps is in its own memory
+	# (backend/src/memory/): rate limit counts, refreshes, replies being
+	# written. Caddy can't read the user out of the session token, so the API
+	# sets `caddy_route` to the user id beside it, and checks it
+	# (backend/src/cookies/session.ts). Guests get none and go by address,
+	# because their chat limit counts per address. The upstreams are the
+	# instances; keep
+	# API_INSTANCES in compose.prod.yaml equal to how many there are.
+	#
+	# A client's own X-Caddy-Route is never trusted: it's replaced by the
+	# cookie, or removed when there isn't one.
+	@routed header_regexp Cookie (^|;\s*)caddy_route=
+	@unrouted not header_regexp Cookie (^|;\s*)caddy_route=
+	request_header @routed X-Caddy-Route {http.request.cookie.caddy_route}
+	request_header @unrouted -X-Caddy-Route
+
+	# Sign-in, refresh, sign-out and guest starts by the client's address: their
+	# rate limits count per address (getClientIpKey in the API), so one address
+	# has to reach one instance whatever cookie it sends.
+	handle /auth/* {
+		reverse_proxy parley-api:3001 {
+			lb_policy client_ip_hash
+			import parley_api_proxy
+		}
+	}
+
+	# Everything else by user, and by address for guests and anyone signed out.
+	handle {
+		reverse_proxy parley-api:3001 {
+			lb_policy header X-Caddy-Route {
+				fallback client_ip_hash
+			}
+			import parley_api_proxy
 		}
 	}
 }

@@ -40,6 +40,11 @@ services:
     environment:
       # Fixed, because Caddy dials it (deploy/parley.caddy).
       - PORT=3001
+      # How many API instances Caddy routes to: the upstreams in
+      # deploy/parley.caddy. What they share is divided by it. A second
+      # instance is a second named service, not a replica: Caddy hashes users
+      # onto the address it dials, and a replica's changes on every deploy.
+      - API_INSTANCES=1
       - CLIENT_URL=https://${PARLEY_DOMAIN:?set PARLEY_DOMAIN}
       - API_BASE_URL=https://${PARLEY_DOMAIN:?set PARLEY_DOMAIN}
     networks:

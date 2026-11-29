@@ -58,13 +58,14 @@ vi.mock("../../src/ai/transcription", () => ({
 vi.mock("../../src/message-queue/rabbitmq", () => {
   const queues = {
     TRANSCRIBE_AUDIO: "transcribe_audio",
-    YT_FETCH_CAPTIONS: "yt_fetch_captions",
+    YT_FETCH_CAPTIONS: "yt_fetch_captions_single_consumer",
   } as const;
 
   return {
     QUEUES: queues,
     queues,
     publish: mockPublish,
+    broadcast: vi.fn(async () => {}),
   };
 });
 

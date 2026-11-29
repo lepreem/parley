@@ -1,4 +1,5 @@
 import { transcription } from "../ai";
+import { getEnv } from "../env";
 import { sign } from "../storage";
 import type * as mq from "../message-queue";
 import type { UploadId } from "@parley/server-kit/ids";
@@ -16,14 +17,9 @@ const DEEPGRAM_CONCURRENCY = 40;
  * How many audio jobs this API instance transcribes at once: its share of
  * DEEPGRAM_CONCURRENCY, so every instance together stays under Deepgram's
  * limit. The rest wait in the queue.
- *
- * There's one instance, so its share is all of it. Once the API scales out,
- * this asks the load balancer, which knows how many instances there are and
- * divides DEEPGRAM_CONCURRENCY between them. Read once, when the consumer
- * starts.
  */
-export async function getTranscriptionConcurrency(): Promise<number> {
-  return DEEPGRAM_CONCURRENCY;
+export function getTranscriptionConcurrency(): number {
+  return Math.floor(DEEPGRAM_CONCURRENCY / getEnv().API_INSTANCES);
 }
 
 /** The job's audio, transcribed. */

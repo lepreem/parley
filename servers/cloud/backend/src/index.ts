@@ -1,5 +1,5 @@
 import { getEnv } from "./env";
-import { eventHub } from "./sse/hub";
+import { eventHub, relayServerEvents } from "./sse/hub";
 
 import * as mq from "./message-queue";
 import * as recurring from "./recurring";
@@ -19,6 +19,10 @@ const env = getEnv();
 // down (incl. RabbitMQ, which it also connects), the API never starts.
 const app = await createApp();
 const port = env.PORT;
+
+// Before the first GET /events, so no stream misses an event sent while it
+// opened.
+await relayServerEvents();
 
 /**
  * How long an idle keep-alive connection stays open. Caddy reuses its
@@ -44,11 +48,11 @@ const TRANSCRIBE_ATTEMPTS = 2;
 
 await mq.consume(mq.queues.TRANSCRIBE_AUDIO, handleTranscribeJob, {
   attempts: TRANSCRIBE_ATTEMPTS,
-  prefetch: await getTranscriptionConcurrency(),
+  prefetch: getTranscriptionConcurrency(),
 });
-// One at a time: Supadata's free plan answers one request a second, and each
-// takes a couple of seconds. A second attempt fetches again, spending another
-// credit, so it's only for a failure saving the captions.
+// One at a time, across every instance: the queue has a single active
+// consumer (SINGLE_ACTIVE_CONSUMER_QUEUES). A second attempt fetches again,
+// spending another credit, so it's only for a failure saving the captions.
 await mq.consume(mq.queues.YT_FETCH_CAPTIONS, handleYoutubeCaptionsJob, {
   attempts: 2,
 });
