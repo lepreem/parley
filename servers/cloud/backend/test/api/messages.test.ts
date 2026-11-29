@@ -142,17 +142,17 @@ vi.mock("../../src/ai/chat", async (importActual) => {
 });
 
 // The real timing, watched: these tests check which steps get timed together.
-vi.mock("../../src/metrics/preparationMetrics", async (importActual) => {
+vi.mock("../../src/metrics/turnMetrics", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../src/metrics/preparationMetrics")>();
-  return { ...actual, measurePreparation: vi.fn(actual.measurePreparation) };
+    await importActual<typeof import("../../src/metrics/turnMetrics")>();
+  return { ...actual, measureStep: vi.fn(actual.measureStep) };
 });
 
 import { createApp } from "../../src/app";
 import { eventHub } from "../../src/sse/hub";
 import { resetHistoryTextCache } from "../../src/memory/historyText";
 import { resetRateLimits } from "../../src/memory/rateLimitCounts";
-import { measurePreparation } from "../../src/metrics/preparationMetrics";
+import { measureStep } from "../../src/metrics/turnMetrics";
 import {
   completionTokenCeiling,
   MAX_CONTEXT_CHARS,
@@ -1437,7 +1437,9 @@ describe("POST /conversations/:conversationId/messages", () => {
       "claimConversationTurn",
       "findContextHistory",
       "findInstructions",
+      "findModel",
       "findTranscripts",
+      "offersModelTo",
       "persistAndUnclaimChatTurn",
       "resolveImages",
     ]);
@@ -1507,18 +1509,18 @@ describe("POST /conversations/:conversationId/messages", () => {
     await response.text();
 
     const timed = vi
-      .mocked(measurePreparation)
+      .mocked(measureStep)
       .mock.calls.map(([operation, promiseAllId]) => ({
         operation,
         promiseAllId,
       }));
-    const preparationId = timed.find(
+    const readBatchId = timed.find(
       ({ operation }) => operation === "claimConversationTurn",
     )?.promiseAllId;
-    expect(preparationId).toEqual(expect.any(String));
+    expect(readBatchId).toEqual(expect.any(String));
     expect(
       timed
-        .filter(({ promiseAllId }) => promiseAllId === preparationId)
+        .filter(({ promiseAllId }) => promiseAllId === readBatchId)
         .map(({ operation }) => operation)
         .sort(),
     ).toEqual([
@@ -1526,7 +1528,9 @@ describe("POST /conversations/:conversationId/messages", () => {
       "claimConversationTurn",
       "findContextHistory",
       "findInstructions",
+      "findModel",
       "findTranscripts",
+      "offersModelTo",
       "resolveImages",
     ]);
     expect(timed).toContainEqual({

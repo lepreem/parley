@@ -166,7 +166,8 @@ There are two kinds of stream, and both are read with fetch, not EventSource
 (EventSource can't POST):
 
 - **A chat reply** is the response to the POST or PATCH that asks for it:
-  `delta` per model chunk, then `done`, `cancelled` or `error`, and then it
+  `delta` per model chunk (with `activity` and `toolCall` as the model works),
+  then `done`, `cancelled` or `error`, and then it
   closes. The turn runs apart from the connection, so a client that leaves
   mid-reply still gets the turn saved.
 - **`GET /events`** stays open for as long as the page does. It carries
@@ -175,7 +176,7 @@ There are two kinds of stream, and both are read with fetch, not EventSource
 
 | What                                       | Where                                                     |
 | ------------------------------------------ | --------------------------------------------------------- |
-| A chat reply's stream                      | `src/chat/replyStream.ts`                                 |
+| A chat reply's stream                      | `src/chat/reply.ts`, started by `src/chat/turn.ts`        |
 | Replies being written, for stop and reload | `src/memory/repliesInProgress.ts`                         |
 | The queue between a reply and its stream   | `@parley/server-kit/sse/eventQueue`                       |
 | `GET /events`, one stream per user         | `src/sse/hub.ts`, `src/controllers/events.controller.ts`  |
