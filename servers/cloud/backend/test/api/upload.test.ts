@@ -107,9 +107,10 @@ vi.mock("../../src/storage/sign", () => ({
 vi.mock("../../src/message-queue/rabbitmq", () => ({
   queues: {
     TRANSCRIBE_AUDIO: "transcribe_audio",
-    YT_FETCH_CAPTIONS: "yt_fetch_captions",
+    YT_FETCH_CAPTIONS: "yt_fetch_captions_single_consumer",
   },
   publish: mockSendEvent,
+  broadcast: vi.fn(async () => {}),
 }));
 
 import { createApp } from "../../src/app";
@@ -597,11 +598,14 @@ describe("POST /upload/youtube", () => {
     );
     // Only captions, so there's no audio to put on record.
     expect(ledger.recordConfirmedObjects).not.toHaveBeenCalled();
-    expect(mockSendEvent).toHaveBeenCalledWith("yt_fetch_captions", {
-      audioUploadId: body.audioUploadId,
-      url: YT_URL,
-      userId: "user_01",
-    });
+    expect(mockSendEvent).toHaveBeenCalledWith(
+      "yt_fetch_captions_single_consumer",
+      {
+        audioUploadId: body.audioUploadId,
+        url: YT_URL,
+        userId: "user_01",
+      },
+    );
   });
 
   it("fails the job when its fetch publish doesn't go through", async () => {
@@ -692,11 +696,14 @@ describe("POST /upload/youtube", () => {
     expect(JSON.stringify(mockValues.mock.calls)).not.toContain(
       "nova-3-pharma",
     );
-    expect(mockSendEvent).toHaveBeenCalledWith("yt_fetch_captions", {
-      audioUploadId: body.audioUploadId,
-      url: YT_URL,
-      userId: "user_01",
-    });
+    expect(mockSendEvent).toHaveBeenCalledWith(
+      "yt_fetch_captions_single_consumer",
+      {
+        audioUploadId: body.audioUploadId,
+        url: YT_URL,
+        userId: "user_01",
+      },
+    );
   });
 
   it("queues only the video, not the rest of the link", async () => {
@@ -707,11 +714,14 @@ describe("POST /upload/youtube", () => {
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { audioUploadId: string };
-    expect(mockSendEvent).toHaveBeenCalledWith("yt_fetch_captions", {
-      audioUploadId: body.audioUploadId,
-      url: YT_URL,
-      userId: "user_01",
-    });
+    expect(mockSendEvent).toHaveBeenCalledWith(
+      "yt_fetch_captions_single_consumer",
+      {
+        audioUploadId: body.audioUploadId,
+        url: YT_URL,
+        userId: "user_01",
+      },
+    );
   });
 
   it("reuses a transcript the video already has instead of fetching it", async () => {

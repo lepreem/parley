@@ -107,6 +107,13 @@ export const envSchema = z
     NODE_ENV: nodeEnvSchema,
     PORT: z.coerce.number().int().positive().default(3001),
     /**
+     * How many API instances run behind Caddy: the upstreams in
+     * deploy/parley.caddy. What every instance shares, such as Deepgram's
+     * concurrent transcriptions and the session pooler's connections, is
+     * divided by it.
+     */
+    API_INSTANCES: z.coerce.number().int().positive().default(1),
+    /**
      * The built client, which the API serves when it's there. Relative to the
      * working directory, like the migrations; the image sets its own.
      */

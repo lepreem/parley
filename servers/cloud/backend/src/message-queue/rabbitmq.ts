@@ -10,8 +10,11 @@ import { logger, messageOf } from "@parley/server-kit/runtime/logger";
 import {
   QUEUE_PAYLOAD_SCHEMAS,
   QUEUES,
+  SERVER_EVENT_MESSAGE_SCHEMA,
+  SINGLE_ACTIVE_CONSUMER_QUEUES,
   type Queue,
   type QueuePayloads,
+  type ServerEventMessage,
 } from "./queues";
 import type { Handler } from "./delivery";
 import { DeadLetterError } from "./delivery";
@@ -27,6 +30,13 @@ const MAIN_EXCHANGE = "main";
  * the cause is fixed.
  */
 const DEAD_LETTER = "dead_letter";
+
+/**
+ * A fanout exchange: every API instance binds a queue of its own to it, so
+ * each hears every event for the GET /events streams (broadcast,
+ * listenToServerEvents).
+ */
+const SERVER_EVENTS = "server_events";
 
 /** How long to wait before trying a failed message again, to ride out a brief outage. */
 const RETRY_DELAY_MS = 2_000;
@@ -60,8 +70,14 @@ async function open(url: string): Promise<Broker> {
   await publisher.assertExchange(MAIN_EXCHANGE, "direct", { durable: true });
   await publisher.assertExchange(DEAD_LETTER, "direct", { durable: true });
   await publisher.assertQueue(DEAD_LETTER, { durable: true });
+  await publisher.assertExchange(SERVER_EVENTS, "fanout", { durable: true });
   for (const queue of Object.values(QUEUES)) {
-    await publisher.assertQueue(queue, { durable: true });
+    await publisher.assertQueue(queue, {
+      durable: true,
+      ...(SINGLE_ACTIVE_CONSUMER_QUEUES.has(queue) && {
+        arguments: { "x-single-active-consumer": true },
+      }),
+    });
     await publisher.bindQueue(queue, MAIN_EXCHANGE, queue);
     await publisher.bindQueue(DEAD_LETTER, DEAD_LETTER, queue);
   }
@@ -284,6 +300,54 @@ export async function consume<Q extends Queue>(
     }),
   ]);
   broker.consumerTags.push(consumerTag);
+}
+
+/**
+ * Sends an event to every API instance, the one holding the user's GET
+ * /events streams among them. Not persistent: an event is only news while
+ * a stream is open to hear it.
+ */
+export async function broadcast(message: ServerEventMessage) {
+  const broker = await getBroker();
+  broker.publisher.publish(
+    SERVER_EVENTS,
+    "",
+    Buffer.from(JSON.stringify(message)),
+    { contentType: "application/json" },
+  );
+}
+
+/**
+ * Hands `listener` every event any instance broadcasts, this one's included.
+ * The queue is this connection's alone and goes with it. Not one of the
+ * consumers stopConsuming stops: streams still open during shutdown keep
+ * hearing events until the connection closes.
+ */
+export async function listenToServerEvents(
+  listener: (message: ServerEventMessage) => void,
+) {
+  const broker = await getBroker();
+  const { queue } = await broker.consumer.assertQueue("", {
+    exclusive: true,
+    autoDelete: true,
+  });
+  await broker.consumer.bindQueue(queue, SERVER_EVENTS, "");
+  await broker.consumer.consume(
+    queue,
+    (message) => {
+      if (!message) return;
+      try {
+        listener(
+          SERVER_EVENT_MESSAGE_SCHEMA.parse(
+            JSON.parse(message.content.toString()),
+          ) as ServerEventMessage,
+        );
+      } catch (error) {
+        log.error("Dropping a malformed server event", error);
+      }
+    },
+    { noAck: true },
+  );
 }
 
 /**
