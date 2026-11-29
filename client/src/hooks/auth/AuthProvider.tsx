@@ -16,6 +16,7 @@ import {
   refreshSession,
   type Session,
 } from "../../api/session";
+import { sendRouted } from "../../api/http";
 import type { Capabilities } from "@parley/contract/tiers";
 import { AuthContext, type AuthUser } from "./context";
 
@@ -27,7 +28,9 @@ import { AuthContext, type AuthUser } from "./context";
 const REFRESH_AHEAD_MS = 60_000;
 
 async function fetchSession(): Promise<Session | null> {
-  const res = await fetch(authMeEndpoint(), { credentials: "include" });
+  const res = await sendRouted(() =>
+    fetch(authMeEndpoint(), { credentials: "include" }),
+  );
   // The access token has usually expired since the last visit.
   if (res.status === 401) return refreshSession();
   if (!res.ok) throw new Error("Failed to load session");

@@ -43,7 +43,7 @@ export async function readSettings(
  * Startup check: fails when a live bucket isn't what the storage schema
  * declares, for instance because a limit was loosened in the dashboard. The
  * confirm step would still reject what the bucket lets through, but only
- * after the bytes had landed. `npm run storage:push` puts the settings back.
+ * after the bytes had landed. `bun run storage:push` puts the settings back.
  */
 export async function verifySettings(): Promise<void> {
   await Promise.all(
@@ -57,13 +57,13 @@ async function verifyBucketSettings(name: string, declared: BucketSettings) {
   const live = await readSettings(name);
   if (!live) {
     throw new Error(
-      `Bucket "${name}" does not exist; run npm run storage:push`,
+      `Bucket "${name}" does not exist; run bun run storage:push`,
     );
   }
   if (!matchesBucketSettings(live, declared)) {
     throw new Error(
       `Bucket "${name}" is ${JSON.stringify(live)}, not the storage schema's ` +
-        `${JSON.stringify(declared)}; run npm run storage:push`,
+        `${JSON.stringify(declared)}; run bun run storage:push`,
     );
   }
 }

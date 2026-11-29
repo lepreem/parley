@@ -1,7 +1,11 @@
 import { createFactory, createMiddleware } from "hono/factory";
 import { getCookie } from "hono/cookie";
 
-import { COOKIE_KEYS } from "../cookies/session";
+import {
+  COOKIE_KEYS,
+  clearCaddyRouteCookie,
+  setCaddyRouteCookie,
+} from "../cookies/session";
 import { logger } from "@parley/server-kit/runtime/logger";
 import * as auth from "../auth";
 import * as guest from "../guest";
@@ -62,6 +66,20 @@ export const requireAuth = createMiddleware<AuthEnv>(async (c, next) => {
   } catch (error) {
     logger.debug("Session token verification failed", { error: String(error) });
     return c.json({ message: "Unauthorized" }, 401);
+  }
+
+  // Caddy picked this instance by `caddy_route` (cookies/session.ts): an
+  // account's user id, and nothing for a guest, who goes by address. A
+  // request whose cookie isn't that went where it may not belong: it's
+  // refused before anything runs, with the cookie put right, and the client
+  // sends it again. A made-up value gets nothing but this, so it can't
+  // spread one user, or one address's guests, across instances to multiply
+  // their rate limits.
+  const route = session.tier === "guest" ? undefined : session.userId;
+  if (getCookie(c, COOKIE_KEYS.caddyRoute) !== route) {
+    if (route) setCaddyRouteCookie(c, route);
+    else clearCaddyRouteCookie(c);
+    return c.json({ message: "Sent to the wrong server; try again" }, 421);
   }
 
   c.set("userId", session.userId);

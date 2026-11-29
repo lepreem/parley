@@ -109,23 +109,25 @@ server does: on its 2 vCores, a long file would slow the whole site.
 
 ## Scaling past one API instance
 
-Nothing needs this yet. Everything below is per process today:
+Nothing needs this yet, and most of it is done: Caddy sends every request of
+one user to the same instance (`caddy_route`, `deploy/parley.caddy`), events
+reach every instance through RabbitMQ's `server_events` fanout, captions have
+a single active consumer, and `API_INSTANCES` divides Deepgram's concurrency
+and the database pool. What's left:
 
-- **Job updates.** `eventHub.send` (`src/sse/hub.ts`) only reaches streams on
-  this instance, and a work queue hands each message to one instance. Fix: a
-  `job_updates` fanout exchange; each instance binds its own exclusive queue
-  and forwards what it hears. Work that must happen once (failing a job) stays
-  on a work queue and publishes to the fanout after.
-- **Rate limits** are counted in memory (`src/memory/rateLimitCounts.ts`).
-  The policies are plain data (`src/rateLimit/policies.ts`) so they can move
-  to a load balancer, which must verify the WorkOS token itself, since most
-  are per user. Caddy needs a plugin (`caddy-ratelimit`) for that. Until
-  then, divide the limits by the replica count.
-- **Refresh replay** (`src/memory/sessionRefreshes.ts`) dedupes refreshes per
-  process.
-- **Shared budgets.** Deepgram's 40 concurrent transcriptions
-  (`getTranscriptionConcurrency`) and the session pooler's 15 connections
-  (`src/db/pool.ts`) have to be split between instances.
+- **Adding the instance.** A second named service in `compose.prod.yaml`
+  (`api-2`, with its own alias), both listed as upstreams in
+  `deploy/parley.caddy`, and `API_INSTANCES=2`. Check the VPS has the memory
+  for another 768 MB.
+- **Fewer connections each.** The deployed API's 7 database connections are
+  split between instances, so two get 3 each where a message turn fires 5
+  queries at once. Needing a second instance means having real users, so fix
+  it then by paying for Supabase: production on its own project, off the dev
+  one, so the deployed API doesn't share the pooler's 15 with development.
+- **The old captions queue.** `yt_fetch_captions` was replaced by
+  `yt_fetch_captions_single_consumer`. Delete the old one from each broker
+  right after this deploys, whatever is left in it
+  (`rabbitmqctl delete_queue yt_fetch_captions`).
 
 ## Naming
 

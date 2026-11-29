@@ -12,12 +12,12 @@ config in `servers/cloud/.env` as `DOPPLER_TOKEN=…` (see `.env.example`).
 Then, from the repo root:
 
 ```sh
-npm run dev     # the API on :3001, the client on :5173
-npm run stack   # or: the production topology in Docker (compose.yaml)
+bun run dev     # the API on :3001, the client on :5173
+bun run stack   # or: the production topology in Docker (compose.yaml)
 ```
 
 Open <http://localhost:5173>. The API's debugger listens on 9229: add
 `127.0.0.1:9229` in `chrome://inspect` and use `debugger;` statements.
 
-In `backend/`: `npm test`, `npm run typecheck`, `npm run lint`. A schema
-change needs `npm run db:generate` too (see ARCHITECTURE.md).
+In `backend/`: `bun run test`, `bun run typecheck`, `bun run lint`. A schema
+change needs `bun run db:generate` too (see ARCHITECTURE.md).

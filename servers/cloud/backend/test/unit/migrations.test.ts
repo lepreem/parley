@@ -20,8 +20,8 @@ function latestSnapshot() {
 
 describe("migrations", () => {
   // Deploys build the database from drizzle/, not from schema.ts. A change
-  // to schema.ts without `npm run db:generate` would reach every developer's
-  // database through `npm run db` and never reach a deploy's.
+  // to schema.ts without `bun run db:generate` would reach every developer's
+  // database through `bun run db` and never reach a deploy's.
   it("match schema.ts", async () => {
     const snapshot = latestSnapshot();
     const current = generateDrizzleJson(schema, snapshot.id);

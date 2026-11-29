@@ -101,7 +101,7 @@ function settingsFor(bucket: string): BucketSettings {
 
 /**
  * Every bucket KINDS stores objects in, by name, with its settings.
- * `npm run storage:push` makes the live buckets match these.
+ * `bun run storage:push` makes the live buckets match these.
  */
 export const BUCKET_SETTINGS: Record<string, BucketSettings> =
   Object.fromEntries(

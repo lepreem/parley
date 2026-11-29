@@ -7,7 +7,7 @@
  * not resolve. The code is written for a bundler, so it gets a bundler.
  *
  * Dependencies stay out of the bundle and are resolved at runtime from an
- * ordinary `npm ci --omit=dev`, which keeps the output small and avoids
+ * ordinary `bun install --production`, which keeps the output small and avoids
  * bundling packages that do dynamic requires. The workspace's own packages are
  * the exception: they ship as TypeScript, so they're bundled in like our own
  * source.

@@ -144,7 +144,7 @@ export async function handleCallback(c: Context) {
 
   await data.users.ensureUser(userId);
   await guest.moveToAccount(getCookie(c, COOKIE_KEYS.session), userId);
-  setAuthCookies(c, { accessToken, refreshToken });
+  setAuthCookies(c, { userId, accessToken, refreshToken });
 
   return c.redirect(getEnv().CLIENT_URL);
 }

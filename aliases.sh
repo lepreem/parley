@@ -14,6 +14,6 @@ alias sand_browser_ports='sbx ports summarizer-wrapper-browser --publish 5173:51
 # Re-run after recreating a sandbox — the allow-list does not survive it.
 #   runtime: supabase (db + storage), cloudamqp, and the
 #            deepgram / openrouter / workos / supadata APIs
-#   build:   docker hub and npm, or `docker compose build` fails
+#   build:   docker hub and the npm registry, or `docker compose build` fails
 # Inspect with `sbx policy ls`; `sbx policy log` shows what got blocked and why.
 alias sand_policy='sbx policy allow network supabase.co,pooler.supabase.com,cloudamqp.com,api.deepgram.com,openrouter.ai,api.workos.com,api.supadata.ai,registry.npmjs.org,registry-1.docker.io,auth.docker.io,production.cloudflare.docker.com'

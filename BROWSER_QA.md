@@ -1,10 +1,10 @@
 # Browser QA
 
-Run the cloud app with `npm run dev`, then sign in as the test user, a WorkOS
+Run the cloud app with `bun run dev`, then sign in as the test user, a WorkOS
 staging account with a password. Its credentials are in Doppler's dev config:
 
 ```sh
-npm run --silent doppler -- printenv TEST_USER_EMAIL TEST_USER_PASSWORD
+bun run --silent doppler -- printenv TEST_USER_EMAIL TEST_USER_PASSWORD
 ```
 
 Open <http://localhost:3001/auth/login>, enter the email, choose **Continue

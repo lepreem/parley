@@ -4,6 +4,14 @@
  * each message carries, delivery.ts what a consumer is told.
  */
 
-export { ping, publish, consume, stopConsuming, close } from "./rabbitmq";
-export { QUEUES as queues } from "./queues";
+export {
+  ping,
+  publish,
+  consume,
+  stopConsuming,
+  close,
+  broadcast,
+  listenToServerEvents,
+} from "./rabbitmq";
+export { QUEUES as queues, type ServerEventMessage } from "./queues";
 export { DeadLetterError, type DeliveryMetadata } from "./delivery";

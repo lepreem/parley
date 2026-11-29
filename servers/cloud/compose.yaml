@@ -3,7 +3,7 @@
 # RabbitMQ broker, one migrate one-shot that must finish first, then the API,
 # which also runs transcription and fetches YouTube captions.
 #
-#   npm run stack   (from the repo root: doppler run -- docker compose up)
+#   bun run stack   (from the repo root: doppler run -- docker compose up)
 #
 # Secrets are passed through from the environment rather than read from a file:
 # servers/cloud/.env only carries DOPPLER_TOKEN, and this keeps plaintext

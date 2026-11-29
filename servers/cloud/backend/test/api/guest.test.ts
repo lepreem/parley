@@ -83,6 +83,13 @@ describe("POST /auth/guest", () => {
     expect(cookie.header).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
     expect(cookie.header).toContain("HttpOnly");
 
+    // No routing cookie, so Caddy sends the guest by address; one an
+    // account left behind is cleared.
+    const route = res.headers
+      .getSetCookie()
+      .find((header) => header.startsWith(`${COOKIE_KEYS.caddyRoute}=`))!;
+    expect(route).toMatch(/^caddy_route=;.*Max-Age=0/);
+
     const me = await app.request("http://localhost/auth/me", {
       headers: { Cookie: cookie.pair },
     });
@@ -188,6 +195,34 @@ describe("a guest session", () => {
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ message: "Sign in to add files" });
+  });
+});
+
+describe("a guest's routing", () => {
+  it("goes by address, with no caddy_route cookie", async () => {
+    const res = await (
+      await createApp()
+    ).request("http://localhost/auth/me", {
+      headers: { Cookie: await guestCookieHeader(guestId) },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses a caddy_route cookie, clearing it", async () => {
+    // Pointing each guest at a different instance would count one address's
+    // guest turns on several of them.
+    const res = await (
+      await createApp()
+    ).request("http://localhost/auth/me", {
+      headers: {
+        Cookie: `${await guestCookieHeader(guestId)}; ${COOKIE_KEYS.caddyRoute}=${guestId}`,
+      },
+    });
+    expect(res.status).toBe(421);
+    const route = res.headers
+      .getSetCookie()
+      .find((header) => header.startsWith(`${COOKIE_KEYS.caddyRoute}=`));
+    expect(route).toMatch(/^caddy_route=;.*Max-Age=0/);
   });
 });
 
