@@ -141,6 +141,8 @@ type FormatSize = { filesize?: number | null; filesize_approx?: number | null };
 
 /** The parts of yt-dlp's video metadata a fetch reads. */
 export type VideoInfo = FormatSize & {
+  /** The video's title, as its page shows it. */
+  title?: string;
   /** Uploaded caption tracks by language, in YouTube's order. */
   subtitles?: Record<string, CaptionFormat[]>;
   /**

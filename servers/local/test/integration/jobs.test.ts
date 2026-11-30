@@ -15,7 +15,7 @@ async function createJob() {
   await jobs.createAudioJob({
     audioUploadId,
     source: "youtube",
-    fileName: "YouTube audio",
+    fileName: "YouTube video dQw4w9WgXcQ",
     mimeType: null,
     sizeBytes: 0,
   });
@@ -176,7 +176,7 @@ describe("audio jobs", () => {
       await jobs.createAudioJob({
         audioUploadId: youtubeJob,
         source: "youtube",
-        fileName: "YouTube audio",
+        fileName: "YouTube video dQw4w9WgXcQ",
         mimeType: null,
         sizeBytes: 0,
         youtubeVideoId: "dQw4w9WgXcQ",

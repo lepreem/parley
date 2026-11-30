@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useJobQuery } from "../../hooks/queries/useJobQueries";
 import { downloadTextFile, resultFileName } from "../../lib/download";
+import { formatLength } from "../../sources/types";
 import { useSources } from "../../sources/useSources";
 import { useShell } from "../app/shellContext";
 import { Icon } from "../ui/Icon";
@@ -65,7 +66,9 @@ function TranscriptBody({
         />
         <span className="text-[11px] text-faint">
           {ready
-            ? `${job.transcript?.length.toLocaleString()} chars`
+            ? job.durationSeconds != null
+              ? formatLength(job.durationSeconds)
+              : "ready"
             : job.status}
         </span>
         <span className="flex-1" />

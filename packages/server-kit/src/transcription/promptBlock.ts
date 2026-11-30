@@ -1,4 +1,5 @@
 import type { JobSource } from "@parley/contract";
+import { youtubeWatchUrl } from "@parley/contract/youtube";
 
 /** What the model is told about a transcript besides what was said. */
 export type TranscriptLabel = {
@@ -18,7 +19,7 @@ const SOURCE_DESCRIPTIONS: Record<JobSource, string> = {
 function describeSource({ source, youtubeVideoId }: TranscriptLabel) {
   const description = SOURCE_DESCRIPTIONS[source];
   return youtubeVideoId
-    ? `${description} https://www.youtube.com/watch?v=${youtubeVideoId}`
+    ? `${description} ${youtubeWatchUrl(youtubeVideoId)}`
     : description;
 }
 

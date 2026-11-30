@@ -45,6 +45,39 @@ export async function findAudioJob(userId: string, audioUploadId: string) {
   return row ?? null;
 }
 
+/**
+ * The person's own job for this video that hasn't failed, newest first, so
+ * adding a video again hands back the source they already have rather than
+ * a second copy of it. Null when they have none.
+ */
+export async function findOwnYoutubeJob(
+  userId: string,
+  youtubeVideoId: string,
+) {
+  const [row] = await db
+    .select({ audioUploadId: AudioTranscriptionJobs.audioUploadId })
+    .from(AudioTranscriptionJobs)
+    .innerJoin(
+      Attachments,
+      eq(Attachments.attachmentId, AudioTranscriptionJobs.audioUploadId),
+    )
+    .where(
+      and(
+        eq(Attachments.userId, userId),
+        eq(AudioTranscriptionJobs.youtubeVideoId, youtubeVideoId),
+        inArray(AudioTranscriptionJobs.status, [
+          "queued",
+          "processing",
+          "completed",
+        ]),
+      ),
+    )
+    .orderBy(desc(Attachments.createdAt))
+    .limit(1);
+
+  return row ?? null;
+}
+
 /* --------------------------------------------------------- API job listing */
 
 type JobCursor = { createdAt: string; audioUploadId: string };

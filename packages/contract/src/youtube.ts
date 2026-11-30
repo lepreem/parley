@@ -45,3 +45,12 @@ export function youtubeVideoId(raw: string): string | null {
 export function youtubeWatchUrl(videoId: string): string {
   return `https://www.youtube.com/watch?v=${videoId}`;
 }
+
+/**
+ * What a YouTube source is called until its video has a name: while its
+ * transcript is on the way, and for good if it fails. The id tells two of
+ * them apart.
+ */
+export function youtubePlaceholderName(videoId: string): string {
+  return `YouTube video ${videoId}`;
+}

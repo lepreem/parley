@@ -11,6 +11,7 @@ import {
 import * as jobs from "./jobs.data";
 import type { JobSource } from "@parley/contract";
 import {
+  durationOf,
   transcriptText,
   type TranscriptSegment,
 } from "@parley/server-kit/transcription/transcript";
@@ -95,6 +96,25 @@ export async function findTranscripts(
       { content, label },
     ]),
   );
+}
+
+/**
+ * A job's transcript as its own page shows it: the text, and how long the
+ * recording runs. Null when there's no transcript by that id.
+ */
+export async function findJobTranscript(audioUploadId: string) {
+  const [row] = await db
+    .select({
+      content: TranscriptContents.content,
+      segments: TranscriptContents.segments,
+    })
+    .from(TranscriptContents)
+    .where(eq(TranscriptContents.audioUploadId, audioUploadId))
+    .limit(1);
+
+  return row
+    ? { content: row.content, durationSeconds: durationOf(row.segments) }
+    : null;
 }
 
 export type StoredTranscriptAttachment = {
