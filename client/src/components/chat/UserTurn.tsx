@@ -178,3 +178,32 @@ export function UserTurn({
     </div>
   );
 }
+
+/**
+ * A message Parley wrote in the user's place: the result of a tool the model
+ * left working in the background, which the reply after it answers. It reads
+ * as a note in the chat rather than as something the user said, and can't be
+ * edited.
+ */
+export function ToolResultTurn({
+  toolName,
+  content,
+  transcripts,
+}: {
+  toolName: string;
+  content: string;
+  transcripts: MessageTranscript[];
+}) {
+  // The bracketed opening is for the model, saying the message isn't the
+  // user's; the note says that by how it looks.
+  const result = content.replace(/^\[[^\]]*\]\s*/, "");
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-sm text-faint">
+        <span className="font-mono text-xs">{toolName}</span> finished
+        {result ? `: ${result}` : ""}
+      </p>
+      <TurnSources transcripts={transcripts} />
+    </div>
+  );
+}

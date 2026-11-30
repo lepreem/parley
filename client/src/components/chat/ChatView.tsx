@@ -44,6 +44,9 @@ function pendingTurnOf(reply: ReplyInProgress): PendingTurn {
     reloading: false,
     stoppable: true,
     elsewhere: true,
+    ...(reply.toolResultOf === undefined
+      ? {}
+      : { toolResultOf: reply.toolResultOf }),
   };
 }
 

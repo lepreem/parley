@@ -12,6 +12,8 @@ export const QUEUES = {
   // single active consumer, and RabbitMQ won't change a queue's arguments.
   YT_FETCH_CAPTIONS: "yt_fetch_captions_single_consumer",
   TRANSCRIBE_AUDIO: "transcribe_audio",
+  /** Background work a tool call started may be done: see agentTools/asyncWork.ts. */
+  RESUME_AGENT_TOOL_CALLS: "resume_agent_tool_calls",
 } as const;
 
 export type Queue = (typeof QUEUES)[keyof typeof QUEUES];
@@ -50,6 +52,13 @@ export const QUEUE_PAYLOAD_SCHEMAS = {
 
   [QUEUES.TRANSCRIBE_AUDIO]: z.object({
     audioUploadId: uploadId,
+  }),
+
+  /** Which work, by its kind and id, and whose it is. */
+  [QUEUES.RESUME_AGENT_TOOL_CALLS]: z.object({
+    kind: z.string(),
+    resourceId: z.string(),
+    userId: z.string(),
   }),
 } as const satisfies Record<Queue, z.ZodTypeAny>;
 

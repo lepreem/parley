@@ -36,6 +36,10 @@ const namespaceModules = [
   { file: srcDirectory("message-queue/index"), name: "mq" },
   { file: srcDirectory("recurring/index"), name: "recurring" },
   { file: srcDirectory("recurring/guestSweep"), name: "guestSweep" },
+  {
+    file: srcDirectory("recurring/asyncToolCallSweep"),
+    name: "asyncToolCallSweep",
+  },
   { file: srcDirectory("recurring/storageSweep"), name: "storageSweep" },
   { file: srcDirectory("storage/bucket"), name: "bucket" },
   { file: srcDirectory("storage/sign"), name: "sign" },

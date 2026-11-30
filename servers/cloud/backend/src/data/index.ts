@@ -1,6 +1,7 @@
 /** Every database operation, grouped by table: `data.<table>.<operation>()`. */
 
 export * as advisoryLock from "./advisoryLock.data";
+export * as asyncToolCalls from "./asyncToolCalls.data";
 export * as attachments from "./attachments.data";
 export * as conversations from "./conversations.data";
 export * as images from "./images.data";

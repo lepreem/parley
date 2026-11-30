@@ -1,5 +1,6 @@
 import type { Feature } from "@parley/contract/tiers";
 import { VALIDATES, type Validates } from "../middleware/validate.middleware";
+import type { AsyncKind } from "./asyncWork";
 
 /**
  * What a tool does to the user's things. Only "read" and "change" are offered
@@ -19,6 +20,17 @@ export type AgentToolMeta = {
    * the tool; the route turns it away regardless.
    */
   feature?: Feature;
+  /**
+   * The route starts work that goes on after it answers, like fetching a
+   * video's captions. The model is told the result comes later, and once
+   * the work is done it's asked again with it (see asyncWork.ts).
+   */
+  async?: {
+    /** What the work is: an AsyncSource says when it's done and what came of it. */
+    waitsFor: AsyncKind;
+    /** The field of the route's answer that holds the work's id. */
+    idFrom: string;
+  };
 };
 
 export type MarkedRoute = AgentToolMeta & { inputs: Validates[] };

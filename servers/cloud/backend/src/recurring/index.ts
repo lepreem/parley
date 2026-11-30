@@ -1,4 +1,5 @@
 import { every } from "./every";
+import * as asyncToolCallSweep from "./asyncToolCallSweep";
 import * as guestSweep from "./guestSweep";
 import * as storageSweep from "./storageSweep";
 
@@ -12,6 +13,11 @@ export function start() {
   const stops = [
     every("storageSweep", storageSweep.intervalMs, storageSweep.run),
     every("guestSweep", guestSweep.intervalMs, guestSweep.run),
+    every(
+      "asyncToolCallSweep",
+      asyncToolCallSweep.intervalMs,
+      asyncToolCallSweep.run,
+    ),
   ];
 
   return async () => {

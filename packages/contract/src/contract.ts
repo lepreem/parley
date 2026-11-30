@@ -109,6 +109,11 @@ export type ChatMessage = {
   /** An assistant reply someone stopped before it finished. */
   stopped: boolean;
   /**
+   * A user-role message Parley wrote, not the user: the result of a tool the
+   * model ran in the background, by the tool's name.
+   */
+  toolResultOf?: string;
+  /**
    * The web pages the model found or read for this reply, and the ones it
    * tried to open and couldn't; empty when it didn't use the web.
    */
@@ -134,6 +139,8 @@ export type ReplyInProgress = {
   content: string;
   /** The reply so far. */
   assistantContent: string;
+  /** The message is a background tool's result: see ChatMessage. */
+  toolResultOf?: string;
 };
 
 /** GET /conversations/:conversationId/messages, oldest first. */
@@ -455,6 +462,11 @@ export type QueuedYoutube = {
 export type ServerEvents = {
   /** A job changed; refetch it. */
   jobUpdated: { audioUploadId: string };
+  /**
+   * The server started a reply nobody sent a message for: the model's
+   * answer to a background tool's result. `replyFinished` follows.
+   */
+  replyStarted: { conversationId: string; toolResultOf: string };
   /** A reply finished, was stopped or failed; refetch the conversation. */
   replyFinished: { conversationId: string };
   /** What a conversation's reply is waiting for the person to answer, now. */
