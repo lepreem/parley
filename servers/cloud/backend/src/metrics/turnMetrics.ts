@@ -1,14 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { TurnStep } from "@parley/contract";
-import type { logger } from "@parley/server-kit/runtime/logger";
+import { logger } from "@parley/server-kit/runtime/logger";
 
 export type RecordedStep = TurnStep & {
   operationId: string;
   parentOperationId: string | undefined;
 };
 
-type PreparationContext = {
+type StepContext = {
   log: Pick<typeof logger, "info">;
   startedAt: number;
   parentOperationId?: string;
@@ -17,7 +17,7 @@ type PreparationContext = {
   steps?: RecordedStep[];
 };
 
-const preparationContext = new AsyncLocalStorage<PreparationContext>();
+const stepContext = new AsyncLocalStorage<StepContext>();
 
 /**
  * Durations are reported to two decimals throughout: finer than that is noise
@@ -28,27 +28,54 @@ const roundMs = (ms: number) => Math.round(ms * 100) / 100;
 /** Milliseconds since a `performance.now()` mark, rounded the same way. */
 export const msSince = (mark: number) => roundMs(performance.now() - mark);
 
-export function withPreparationMetrics<T>(
-  context: PreparationContext,
-  run: () => T,
-): T {
-  return preparationContext.run(context, run);
+export function withStepMetrics<T>(context: StepContext, run: () => T): T {
+  return stepContext.run(context, run);
 }
 
-export async function measurePreparation<T>(
+/** A turn's timings: its log, when its request came in, and each step so far. */
+export type TurnMetrics = {
+  log: Pick<typeof logger, "info">;
+  startedAt: number;
+  steps: RecordedStep[];
+};
+
+/**
+ * Times every step of a turn from here (after auth and body validation).
+ * Each step logs "Message preparation operation completed"; the claims and
+ * the reads that run beside them share a promiseAllId, so the slowest of them
+ * is what the turn waited for. The steps are kept too, for the stats the
+ * turn's `done` carries.
+ */
+export function withTurnMetrics<T>(
+  conversationId: string,
+  run: (metrics: TurnMetrics) => T,
+): T {
+  const metrics: TurnMetrics = {
+    log: logger.child({
+      controller: "messages",
+      requestId: randomUUID(),
+      conversationId,
+    }),
+    startedAt: performance.now(),
+    steps: [],
+  };
+  return withStepMetrics(metrics, () => run(metrics));
+}
+
+export async function measureStep<T>(
   operation: string,
   promiseAllId: string | undefined,
   run: () => PromiseLike<T>,
   details?: Record<string, number | boolean>,
 ): Promise<T> {
-  const context = preparationContext.getStore();
+  const context = stepContext.getStore();
   if (!context) return await run();
 
   const operationId = randomUUID();
   const startedAt = performance.now();
   let outcome = "fulfilled";
   try {
-    return await preparationContext.run(
+    return await stepContext.run(
       {
         ...context,
         parentOperationId: operationId,

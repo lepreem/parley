@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { measurePreparation } from "../metrics/preparationMetrics";
+import { measureStep } from "../metrics/turnMetrics";
 import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import {
   Attachments,
@@ -132,7 +132,7 @@ export async function resolveImageAttachmentUrls(
   rows: readonly SignableImageRow[],
 ): Promise<Map<string, string>> {
   const details = { imageCount: rows.length, cachedUrlCount: 0, urlsToSign: 0 };
-  return measurePreparation(
+  return measureStep(
     "imageUrls.resolve",
     undefined,
     async () => {
@@ -148,7 +148,7 @@ export async function resolveImageAttachmentUrls(
       details.urlsToSign = needsSigning.length;
       if (needsSigning.length === 0) return urlByImageUploadId;
 
-      const freshlySigned = await measurePreparation(
+      const freshlySigned = await measureStep(
         "bucket.createSignedUrls",
         undefined,
         () =>
@@ -169,7 +169,7 @@ export async function resolveImageAttachmentUrls(
           const url = freshlySigned.get(row.imageUploadId);
           if (!url) return;
           urlByImageUploadId.set(row.imageUploadId, url);
-          return measurePreparation(
+          return measureStep(
             "db.persistSignedUrl",
             persistUrlsPromiseAllId,
             () =>
@@ -213,7 +213,7 @@ async function resolveImagesWhere(
 ): Promise<ResolvedImage[]> {
   if (imageUploadIds.length === 0) return [];
 
-  const rows = await measurePreparation(
+  const rows = await measureStep(
     "db.findImageAttachments",
     undefined,
     () => findImageAttachments(userId, imageUploadIds, filter),

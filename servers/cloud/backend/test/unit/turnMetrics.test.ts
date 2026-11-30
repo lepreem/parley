@@ -1,27 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  measurePreparation,
+  measureStep,
   stepsInOrder,
-  withPreparationMetrics,
+  withStepMetrics,
   type RecordedStep,
-} from "../../src/metrics/preparationMetrics";
+} from "../../src/metrics/turnMetrics";
 
-describe("preparation metrics", () => {
+describe("turn metrics", () => {
   it("keeps nested operations scoped to their request while requests overlap", async () => {
     const firstLog = { info: vi.fn() };
     const secondLog = { info: vi.fn() };
     const releaseFirst = Promise.withResolvers<void>();
-    const first = withPreparationMetrics(
+    const first = withStepMetrics(
       { log: firstLog, startedAt: performance.now() },
       () =>
-        measurePreparation("history", "first-group", async () => {
+        measureStep("history", "first-group", async () => {
           await releaseFirst.promise;
-          return measurePreparation("database", "query-group", async () => 42);
+          return measureStep("database", "query-group", async () => 42);
         }),
     );
-    await withPreparationMetrics(
+    await withStepMetrics(
       { log: secondLog, startedAt: performance.now() },
-      () => measurePreparation("images", "second-group", async () => "image"),
+      () => measureStep("images", "second-group", async () => "image"),
     );
     releaseFirst.resolve();
     await expect(first).resolves.toBe(42);
@@ -52,8 +52,8 @@ describe("preparation metrics", () => {
     const log = { info: vi.fn() };
     const error = new Error("Storage unavailable");
     await expect(
-      withPreparationMetrics({ log, startedAt: performance.now() }, () =>
-        measurePreparation(
+      withStepMetrics({ log, startedAt: performance.now() }, () =>
+        measureStep(
           "bucket.createSignedUrls",
           undefined,
           async () => {
@@ -72,15 +72,15 @@ describe("preparation metrics", () => {
   it("keeps each step for the turn, its own steps under it", async () => {
     const steps: RecordedStep[] = [];
     const releaseImages = Promise.withResolvers<void>();
-    await withPreparationMetrics(
+    await withStepMetrics(
       { log: { info: vi.fn() }, startedAt: performance.now(), steps },
       () =>
         Promise.all([
-          measurePreparation("images", undefined, async () => {
+          measureStep("images", undefined, async () => {
             await releaseImages.promise;
-            return measurePreparation("signing", undefined, async () => 1);
+            return measureStep("signing", undefined, async () => 1);
           }),
-          measurePreparation("history", undefined, async () => {
+          measureStep("history", undefined, async () => {
             releaseImages.resolve();
             return 2;
           }),
