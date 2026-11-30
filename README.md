@@ -58,7 +58,9 @@ than running `servers/local/` directly: that's what puts yt-dlp on its PATH.
 The first transcription downloads its Whisper model (`small`, about 470 MB);
 later ones start straight away. The mic button in the message box dictates
 with the same model: what you say comes back as text to edit before sending,
-and the recording isn't kept.
+and the recording isn't kept. Before it comes back, Claude Code's Haiku (or a
+small Codex model) takes out filler words and stumbles and fixes the
+punctuation; if that fails, you get the text as Whisper heard it.
 
 ## Where things live
 

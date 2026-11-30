@@ -107,7 +107,11 @@ through a Whisper context that stays loaded for five minutes after the last
 one, so the next message doesn't wait for it to load. If the request goes away,
 a recording not yet being transcribed is skipped, and one that is gets to
 finish, because stopping whisper.cpp ties up its context for far longer (see
-`runWhisper`).
+`runWhisper`). The text is then tidied (`tidyDictation`) on the helper model
+that names conversations, with the instructions in server-kit's
+`transcription/dictationTidy.ts`; a failure, a 20-second wait, or an answer
+that doesn't look like the same words cleaned up leaves the text as Whisper
+heard it.
 
 ## External dependencies
 

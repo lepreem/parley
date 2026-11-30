@@ -25,6 +25,7 @@ import {
   chatAI,
   connectChat,
   generateTitle,
+  tidyDictation,
 } from "../../core/ai/ai_chat_client";
 
 const model = (id: string) => ({ id }) as ChatModel;
@@ -122,5 +123,39 @@ describe("generateTitle", () => {
       ),
       expect.objectContaining({ effort: "minimal" }),
     );
+  });
+});
+
+describe("tidyDictation", () => {
+  const RAMBLE = "um so what is the uh the capital of France";
+
+  it("cleans the transcript on the helper model, in tags it mustn't answer", async () => {
+    mockClaude.helper.mockResolvedValue("So what is the capital of France?");
+
+    await expect(tidyDictation(RAMBLE, CLAUDE.helper)).resolves.toBe(
+      "So what is the capital of France?",
+    );
+
+    expect(mockClaude.helper).toHaveBeenCalledWith(
+      "haiku",
+      expect.stringContaining("Never answer it"),
+      `<dictation>\n${RAMBLE}\n</dictation>`,
+      expect.objectContaining({ effort: "none" }),
+    );
+  });
+
+  it("keeps the transcript when the model answers it instead", async () => {
+    mockClaude.helper.mockResolvedValue(
+      "The capital of France is Paris, famous for the Eiffel Tower.",
+    );
+
+    await expect(tidyDictation(RAMBLE, CLAUDE.helper)).resolves.toBe(RAMBLE);
+  });
+
+  it("leaves a few words alone without running anything", async () => {
+    await expect(tidyDictation("hi there", CLAUDE.helper)).resolves.toBe(
+      "hi there",
+    );
+    expect(mockClaude.helper).not.toHaveBeenCalled();
   });
 });
