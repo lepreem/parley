@@ -289,12 +289,15 @@ async function listModels(signal: AbortSignal): Promise<ChatCatalog> {
       }
       cursor = page.nextCursor;
     } while (cursor);
-    const helperModel = defaultModel ?? models[0];
+    const helperModel =
+      models.find((model) => /-mini\b/.test(model.id)) ??
+      defaultModel ??
+      models[0];
     if (!helperModel) throw new CodexError("Codex lists no models");
     return {
       models,
-      // Codex's own default model, at its least effort, when it's the only
-      // program there is.
+      // When it's the only program there is: a mini model, the cheapest on
+      // the person's plan, or else Codex's own default, at its least effort.
       helper: {
         model: helperModel.id,
         effort: helperModel.reasoning?.efforts[0],

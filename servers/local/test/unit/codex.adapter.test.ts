@@ -130,7 +130,7 @@ beforeEach(() => {
 });
 
 describe("codex.connect", () => {
-  it("lists the catalog's models apart from Claude Code's, with the default for small jobs", async () => {
+  it("lists the catalog's models apart from Claude Code's, with a mini model for small jobs", async () => {
     codexServer({
       models: [
         codexModel("gpt-6-mini"),
@@ -159,9 +159,31 @@ describe("codex.connect", () => {
       // Only the efforts the app's picker knows.
       reasoning: { efforts: ["minimal", "high"], defaultEffort: "medium" },
     });
-    expect(catalog.helper).toEqual({ model: "codex/gpt-6", effort: "minimal" });
+    expect(catalog.helper).toEqual({
+      model: "codex/gpt-6-mini",
+      effort: "low",
+    });
     expect(mockSpawn.mock.calls[0]?.[0]).toBe("codex");
     expect(mockSpawn.mock.calls[0]?.[1]).toEqual(["app-server"]);
+  });
+
+  it("runs small jobs on the default model when there's no mini one", async () => {
+    codexServer({
+      models: [
+        codexModel("gpt-6-pro"),
+        codexModel("gpt-6", {
+          isDefault: true,
+          supportedReasoningEfforts: [
+            { reasoningEffort: "minimal" },
+            { reasoningEffort: "high" },
+          ],
+        }),
+      ],
+    });
+
+    const catalog = await codex.connect();
+
+    expect(catalog.helper).toEqual({ model: "codex/gpt-6", effort: "minimal" });
   });
 
   it("fails when Codex isn't logged in", async () => {

@@ -1,6 +1,12 @@
 import { readFile } from "node:fs/promises";
 import type { PermissionMode, ReasoningEffort } from "@parley/contract";
 import { withTimeout } from "@parley/server-kit/runtime/withTimeout";
+import {
+  acceptTidied,
+  TIDY_INSTRUCTIONS,
+  tidyPrompt,
+  worthTidying,
+} from "@parley/server-kit/transcription/dictationTidy";
 import type {
   AskPermission,
   ChatAdapter,
@@ -112,6 +118,9 @@ function adapterFor(model: string): ChatAdapter {
 // tool can run for as long as it takes, and a prompt can wait for the person.
 // The stop button ends one.
 const TITLE_TIMEOUT_MS = 15 * 1000; // 15 seconds
+// Tidying is a nicety: past this, the person gets what they said as it came.
+// Haiku with thinking off takes a few seconds.
+const TIDY_TIMEOUT_MS = 20 * 1000; // 20 seconds
 
 type ChatOptions = {
   onDelta?: ((delta: string) => void | Promise<void>) | undefined;
@@ -189,4 +198,30 @@ export async function generateTitle(
 
   const firstLine = answer.trim().split("\n")[0] ?? "";
   return firstLine.replace(/^[#*"'\s]+|[*"'\s]+$/g, "");
+}
+
+/**
+ * A dictated transcript without its filler words, false starts and missing
+ * punctuation, on the helper model of whichever program connected first: a
+ * plain model at its least effort, which can't act on what it's given. Comes
+ * back as it was said when a model's answer doesn't look like the same words
+ * cleaned up; rejects when the model can't be run or is too slow.
+ */
+export async function tidyDictation(
+  transcript: string,
+  helper: ChatCatalog["helper"],
+  signal?: AbortSignal,
+): Promise<string> {
+  if (!worthTidying(transcript)) return transcript;
+  const answer = await withTimeout(
+    { timeoutMs: TIDY_TIMEOUT_MS, signal },
+    ({ abortSignal }) =>
+      adapterFor(helper.model).helper(
+        helper.model,
+        TIDY_INSTRUCTIONS,
+        tidyPrompt(transcript),
+        { abortSignal, effort: helper.effort },
+      ),
+  );
+  return acceptTidied(transcript, answer);
 }

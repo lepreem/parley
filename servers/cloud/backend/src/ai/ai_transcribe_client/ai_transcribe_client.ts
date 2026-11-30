@@ -8,7 +8,7 @@ import {
   type TranscribeModelData,
 } from "./model_catalog";
 
-export { transcribeDictation } from "./dictation";
+export { tidyDictation, transcribeDictation } from "./dictation";
 
 const deepgram = new DeepgramClient({
   apiKey: getEnv().DEEPGRAM_API_KEY,
