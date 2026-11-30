@@ -131,7 +131,19 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
   it("returns the transcript once the job has completed", async () => {
     mockFindAudioJob.mockResolvedValueOnce(audioJob);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "the full transcript text"]]),
+      new Map([
+        [
+          audioUploadId,
+          {
+            content: "the full transcript text",
+            label: {
+              name: "clip.mp3",
+              source: "audio" as const,
+              youtubeVideoId: null,
+            },
+          },
+        ],
+      ]),
     );
 
     const res = await (
@@ -155,7 +167,19 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
   it("revalidates an unchanged completed transcript with an ETag", async () => {
     mockFindAudioJob.mockResolvedValue(audioJob);
     mockFindTranscripts.mockResolvedValue(
-      new Map([[audioUploadId, "the full transcript text"]]),
+      new Map([
+        [
+          audioUploadId,
+          {
+            content: "the full transcript text",
+            label: {
+              name: "clip.mp3",
+              source: "audio" as const,
+              youtubeVideoId: null,
+            },
+          },
+        ],
+      ]),
     );
     const app = await createApp();
     const url = `http://localhost/jobs/transcribe/${audioUploadId}`;

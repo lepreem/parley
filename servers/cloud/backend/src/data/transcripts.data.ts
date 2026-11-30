@@ -15,6 +15,7 @@ import {
   type TranscriptSegment,
 } from "@parley/server-kit/transcription/transcript";
 import type { UploadId } from "@parley/server-kit/ids";
+import type { TranscriptLabel } from "@parley/server-kit/transcription/promptBlock";
 import * as attachments from "./attachments.data";
 
 /**
@@ -132,22 +133,35 @@ export async function createReusedYoutubeJob(
   });
 }
 
-/** Bodies for a set of turns at once, keyed by audioUploadId — the batched context read. */
+/**
+ * Bodies for a set of turns at once, keyed by audioUploadId, each with what
+ * the model is told about where it came from — the batched context read.
+ */
 export async function findTranscripts(
   userId: string,
   audioUploadIds: readonly string[],
-): Promise<Map<string, string>> {
-  if (audioUploadIds.length === 0) return new Map<string, string>();
+): Promise<Map<string, { content: string; label: TranscriptLabel }>> {
+  if (audioUploadIds.length === 0) return new Map();
 
   const rows = await db
     .select({
       audioUploadId: TranscriptContents.audioUploadId,
       content: TranscriptContents.content,
+      name: Attachments.fileName,
+      source: AudioTranscriptionJobs.source,
+      youtubeVideoId: AudioTranscriptionJobs.youtubeVideoId,
     })
     .from(TranscriptContents)
     .innerJoin(
       Attachments,
       eq(Attachments.attachmentId, TranscriptContents.audioUploadId),
+    )
+    .innerJoin(
+      AudioTranscriptionJobs,
+      eq(
+        AudioTranscriptionJobs.audioUploadId,
+        TranscriptContents.audioUploadId,
+      ),
     )
     .where(
       and(
@@ -156,7 +170,12 @@ export async function findTranscripts(
       ),
     );
 
-  return new Map(rows.map((row) => [row.audioUploadId, row.content]));
+  return new Map(
+    rows.map(({ audioUploadId, content, ...label }) => [
+      audioUploadId,
+      { content, label },
+    ]),
+  );
 }
 
 export type StoredTranscriptAttachment = {

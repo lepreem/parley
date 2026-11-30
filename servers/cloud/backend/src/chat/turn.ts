@@ -26,12 +26,8 @@ import {
   countMessagesInContextWindow,
 } from "./contextWindow";
 import * as memory from "../memory";
-import {
-  buildPrompt,
-  countImageInputs,
-  pagesReadBlock,
-  withTranscripts,
-} from "./prompt";
+import { buildPrompt, countImageInputs, pagesReadBlock } from "./prompt";
+import { withTranscripts } from "@parley/server-kit/transcription/promptBlock";
 import type { TurnClaim } from "./turnClaim";
 import { CAPABILITIES, howToReach, type Tier } from "@parley/contract/tiers";
 import { refusalOf } from "../middleware/auth.middleware";
@@ -140,7 +136,7 @@ function measureHistory(candidates: readonly data.messages.HistoryCandidate[]) {
   return candidates.map((candidate) => {
     const promptContent = withTranscripts(
       candidate.content,
-      candidate.transcripts.map((transcript) => transcript.content),
+      candidate.transcripts,
     );
     return {
       role: candidate.role,
@@ -298,17 +294,14 @@ export async function prepareTurn(
     throw new TurnRejected(404, { message: "Image not found" });
   }
   const newTurnTranscripts = request.audioUploadIds.flatMap((audioUploadId) => {
-    const content = newTurnTranscriptByAudioUploadId.get(audioUploadId);
-    return content === undefined ? [] : [{ audioUploadId, content }];
+    const transcript = newTurnTranscriptByAudioUploadId.get(audioUploadId);
+    return transcript === undefined ? [] : [{ audioUploadId, ...transcript }];
   });
   if (newTurnTranscripts.length !== request.audioUploadIds.length) {
     throw new TurnRejected(404, { message: "Transcript not found" });
   }
 
-  const newTurnContent = withTranscripts(
-    request.content,
-    newTurnTranscripts.map((transcript) => transcript.content),
-  );
+  const newTurnContent = withTranscripts(request.content, newTurnTranscripts);
   if (newTurnContent.length >= MAX_CONTEXT_CHARS) {
     throw new TurnRejected(413, {
       message: "Message is too long for one message",

@@ -14,6 +14,10 @@ import type {
 import { addSource } from "@parley/server-kit/webSources";
 import { SSEEventQueue } from "@parley/server-kit/sse/eventQueue";
 import type { ReplyInProgressEntry } from "@parley/server-kit/memory/repliesInProgress";
+import {
+  withTranscripts,
+  type TranscriptLabel,
+} from "@parley/server-kit/transcription/promptBlock";
 import * as data from "../../../core/data";
 import { CTX_KEYS } from "../../../core/keys";
 import {
@@ -50,7 +54,6 @@ export const MAX_CONTEXT_CHARS = 100_000;
  */
 const MAX_CONTEXT_IMAGES = 8;
 const FALLBACK_CONVERSATION_TITLE_CHARS = 80;
-const TRANSCRIPT_SEPARATOR = "\n\n";
 
 async function titleForFirstTurn(content: string, conversationId: string) {
   const fallback = content
@@ -94,11 +97,6 @@ function toMessageJson(
       ({ charCount: _charCount, ...attachment }) => attachment,
     ),
   };
-}
-
-function withTranscripts(content: string, transcripts: readonly string[]) {
-  if (transcripts.length === 0) return content;
-  return `${transcripts.join(TRANSCRIPT_SEPARATOR)}${TRANSCRIPT_SEPARATOR}${content}`;
 }
 
 /** Assistant turns never carry images, so they're not worth looking up. */
@@ -153,10 +151,7 @@ function assembleCreateMessageContext(
   const turns: ChatTurn[] = [newTurn];
 
   for (const message of history) {
-    const content = withTranscripts(
-      message.content,
-      message.transcriptContents,
-    );
+    const content = withTranscripts(message.content, message.transcripts);
     turns.unshift(
       toHistoryTurn(
         message.role,
@@ -304,11 +299,13 @@ class MessageRequestError extends Error {
 
 function mergeTranscriptsIntoContent(
   messageInput: MessageRequest,
-  transcriptContentsByAudioUploadId: Map<string, string>,
+  transcriptsByAudioUploadId: Map<
+    string,
+    { content: string; label: TranscriptLabel }
+  >,
 ) {
-  const transcripts = messageInput.audioUploadIds.map(
-    (audioUploadId) =>
-      transcriptContentsByAudioUploadId.get(audioUploadId) as string,
+  const transcripts = messageInput.audioUploadIds.flatMap(
+    (audioUploadId) => transcriptsByAudioUploadId.get(audioUploadId) ?? [],
   );
   return withTranscripts(messageInput.content, transcripts);
 }
@@ -335,7 +332,7 @@ async function prepareMessageTurn(
     acquiredClaimToken,
     attachmentsReserved,
     resolvedImages,
-    transcriptContentsByAudioUploadId,
+    transcriptsByAudioUploadId,
     history,
   ] = await Promise.all([
     ...claimPromises,
@@ -345,7 +342,6 @@ async function prepareMessageTurn(
       conversationId: messageInput.conversationId,
       newMessageContentCharCount: messageInput.content.length,
       newTranscriptUploadIds: messageInput.audioUploadIds,
-      transcriptSeparatorCharCount: TRANSCRIPT_SEPARATOR.length,
       maximumContextCharCount: MAX_CONTEXT_CHARS,
       maximumMessageCount: MAX_CONTEXT_MESSAGES - 1,
       maximumImageCount:
@@ -367,16 +363,13 @@ async function prepareMessageTurn(
   if (resolvedImages.length !== messageInput.imageUploadIds.length) {
     throw new MessageRequestError(404, { message: "Image not found" });
   }
-  if (
-    transcriptContentsByAudioUploadId.size !==
-    messageInput.audioUploadIds.length
-  ) {
+  if (transcriptsByAudioUploadId.size !== messageInput.audioUploadIds.length) {
     throw new MessageRequestError(404, { message: "Transcript not found" });
   }
 
   const newTurnContent = mergeTranscriptsIntoContent(
     messageInput,
-    transcriptContentsByAudioUploadId,
+    transcriptsByAudioUploadId,
   );
   const newMessageContextCharCount = newTurnContent.length;
   if (newTurnContent.length >= MAX_CONTEXT_CHARS) {

@@ -46,7 +46,7 @@ export const handleGetTranscribeJob = authed.createHandlers(
       fileName: audioJob.fileName,
       source: audioJob.source,
       status: audioJob.status,
-      transcript: transcriptResult.data?.get(audioUploadId) ?? null,
+      transcript: transcriptResult.data?.get(audioUploadId)?.content ?? null,
       error: audioJob.error,
       youtubeVideoId: audioJob.youtubeVideoId,
     } satisfies Job);

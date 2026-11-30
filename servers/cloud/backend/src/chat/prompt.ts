@@ -1,17 +1,6 @@
 import { chat } from "../ai";
 import type * as data from "../data";
 
-const TRANSCRIPT_SEPARATOR = "\n\n";
-
-/** A turn's text as the model reads it: its transcripts first, in link order. */
-export function withTranscripts(
-  content: string,
-  transcripts: readonly string[],
-) {
-  if (transcripts.length === 0) return content;
-  return `${transcripts.join(TRANSCRIPT_SEPARATOR)}${TRANSCRIPT_SEPARATOR}${content}`;
-}
-
 /**
  * What a past message carries of the pages the model read to answer it:
  * nothing when it read none.

@@ -85,7 +85,15 @@ describe("findTranscripts", () => {
     );
 
     expect(await transcripts.findTranscripts([first.audioUploadId])).toEqual(
-      new Map([[first.audioUploadId, "[0:00] first"]]),
+      new Map([
+        [
+          first.audioUploadId,
+          {
+            content: "[0:00] first",
+            label: { name: "talk.mp3", source: "audio", youtubeVideoId: null },
+          },
+        ],
+      ]),
     );
   });
 

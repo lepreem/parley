@@ -3,6 +3,12 @@ import * as historyText from "../../src/memory/historyText";
 import { resetHistoryTextCache } from "../../src/memory/historyText";
 import type * as data from "../../src/data/index";
 
+const audioLabel = {
+  name: "talk.mp3",
+  source: "audio" as const,
+  youtubeVideoId: null,
+};
+
 function turn(
   id: string,
   content: string,
@@ -22,7 +28,9 @@ function turn(
 const savedTurn = {
   userMessageId: "message-3",
   content: "Follow-up",
-  transcripts: [{ audioUploadId: "audio-3", content: "New transcript" }],
+  transcripts: [
+    { audioUploadId: "audio-3", content: "New transcript", label: audioLabel },
+  ],
   assistantMessageId: "message-4",
   assistantContent: "Reply",
 };
@@ -47,7 +55,7 @@ describe("historyText", () => {
     historyText.rememberHistory("user-1", "conversation-1", [
       turn("message-2", "Answer"),
       turn("message-1", "Question", [
-        { audioUploadId: "audio-1", content: "Transcript" },
+        { audioUploadId: "audio-1", content: "Transcript", label: audioLabel },
       ]),
     ]);
     historyText.rememberTurn("user-1", "conversation-1", savedTurn);

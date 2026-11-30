@@ -56,7 +56,6 @@ describe("message order", () => {
       conversationId,
       newMessageContentCharCount: 0,
       newTranscriptUploadIds: [],
-      transcriptSeparatorCharCount: 2,
       maximumContextCharCount: 100_000,
       maximumMessageCount: 2,
       maximumImageCount: 0,
