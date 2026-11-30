@@ -13,6 +13,7 @@
     "stage": "tsx scripts/stage.mts",
     "start": "npm run build && electron .",
     "package": "npm run build && npm run stage && electron-builder --publish never",
+    "sign-release": "tsx scripts/signRelease.mts",
     "smoke": "tsx scripts/smoke.mts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
