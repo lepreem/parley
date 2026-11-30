@@ -14,6 +14,7 @@ import * as images from "./images.data";
 import * as conversations from "./conversations.data";
 import * as messageAttachmentLinks from "./messageAttachmentLinks.data";
 import * as attachments from "./attachments.data";
+import * as asyncToolCalls from "./asyncToolCalls.data";
 
 /**
  * A reply's sources without the text of the pages it read, which can run to
@@ -39,6 +40,7 @@ const messageColumns = {
   content: ChatMessages.content,
   chosenModelId: ChatMessages.chosenModelId,
   stopped: ChatMessages.stopped,
+  toolResultOf: ChatMessages.toolResultOf,
   sources: sourcesWithoutPageText.as("sources"),
   conversationId: ChatMessages.conversationId,
   createdAt: ChatMessages.createdAt,
@@ -358,6 +360,7 @@ async function createMessage(
     chosenModelId?: string;
     stopped?: boolean;
     sources?: StoredSource[];
+    toolResultOf?: string;
   },
   executor: Executor = db,
 ) {
@@ -519,6 +522,13 @@ export async function persistAndUnclaimChatTurn(turn: {
   conversationTitle?: string;
   contextWindowMessageCount: number;
   claimToken: string;
+  /**
+   * The user message is a background tool's result rather than the user's:
+   * that tool's name, and the call it answers, which is marked resumed.
+   */
+  toolResult?: { toolName: string; asyncToolCallId: string };
+  /** The background tool calls the reply made, saved pending with it. */
+  asyncCalls?: readonly asyncToolCalls.NewAsyncToolCall[];
 }) {
   return db.transaction(async (tx) => {
     const userMessage = await createMessage(
@@ -526,6 +536,7 @@ export async function persistAndUnclaimChatTurn(turn: {
         role: "user",
         content: turn.content,
         conversationId: turn.conversationId,
+        ...(turn.toolResult ? { toolResultOf: turn.toolResult.toolName } : {}),
       },
       tx,
     );
@@ -559,6 +570,14 @@ export async function persistAndUnclaimChatTurn(turn: {
     if (!completed) throw new Error("Conversation turn claim was lost");
 
     await attachments.unclaimAttachments(turn.claimToken, tx);
+    await asyncToolCalls.createCalls(
+      turn.asyncCalls ?? [],
+      assistantMessage.id,
+      tx,
+    );
+    if (turn.toolResult) {
+      await asyncToolCalls.markResumed(turn.toolResult.asyncToolCallId, tx);
+    }
 
     return {
       userMessageId: userMessage.id,

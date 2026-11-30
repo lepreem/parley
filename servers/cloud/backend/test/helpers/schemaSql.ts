@@ -12,6 +12,7 @@ export const HANDWRITTEN_MIGRATIONS = [
   "0004_immutable_messages",
   "0005_tolerate_owner_change",
   "0011_refuse_every_message_update",
+  "0016_async_tool_calls_immutable",
 ];
 
 /**

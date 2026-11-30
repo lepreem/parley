@@ -3,7 +3,7 @@ import { logger } from "@parley/server-kit/runtime/logger";
 import * as mq from "../message-queue";
 import type { TranscriptSegment } from "@parley/server-kit/transcription/transcript";
 import type { UploadId } from "@parley/server-kit/ids";
-import { eventHub } from "../sse/hub";
+import { announceJobFinished } from "./audioJobWork";
 import * as jobCancellation from "@parley/server-kit/transcription/jobCancellation";
 
 const log = logger.child({ component: "audioJob" });
@@ -153,12 +153,13 @@ export async function completeAudioJob(
     );
     // The client stops polling while its stream is open, so a failure it
     // isn't told about shows as processing until the page reloads.
-    if (failed) eventHub.send(job.userId, "jobUpdated", { audioUploadId });
+    if (failed) announceJobFinished(job.userId, audioUploadId);
     return;
   } finally {
     finish();
   }
 
-  // Tells the user's open streams the job is done, so their screen updates.
-  eventHub.send(job.userId, "jobUpdated", { audioUploadId });
+  // Tells the user's open streams the job is done, so their screen updates,
+  // and the model, if it started the job.
+  announceJobFinished(job.userId, audioUploadId);
 }

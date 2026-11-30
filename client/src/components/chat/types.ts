@@ -32,4 +32,9 @@ export type PendingTurn = {
    * streaming here: what's shown is how far it had got, until it's saved.
    */
   elsewhere?: boolean;
+  /**
+   * The turn's message is a background tool's result, by the tool's name:
+   * the server started this reply itself, with nobody sending anything.
+   */
+  toolResultOf?: string;
 };

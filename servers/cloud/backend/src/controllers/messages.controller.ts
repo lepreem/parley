@@ -24,6 +24,7 @@ function toMessageJson(
     content: row.content,
     chosenModelId: row.chosenModelId,
     stopped: row.stopped,
+    ...(row.toolResultOf === null ? {} : { toolResultOf: row.toolResultOf }),
     sources: row.sources,
     conversationId: row.conversationId,
     createdAt: row.createdAt.toISOString(),

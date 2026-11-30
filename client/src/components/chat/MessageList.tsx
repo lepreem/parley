@@ -4,7 +4,7 @@ import { Icon } from "../ui/Icon";
 import { Meter } from "../ui/Meter";
 import { AssistantTurn } from "./AssistantTurn";
 import { ToolApprovals } from "./ToolApprovals";
-import { UserTurn } from "./UserTurn";
+import { ToolResultTurn, UserTurn } from "./UserTurn";
 import type { PendingTurn } from "./types";
 import type { PermissionMode } from "../../api/toolApprovals";
 
@@ -106,7 +106,14 @@ export function MessageList({
           ) : (
             <div className="space-y-8">
               {shown.map((message) =>
-                message.role === "user" ? (
+                message.toolResultOf ? (
+                  <ToolResultTurn
+                    key={message.id}
+                    toolName={message.toolResultOf}
+                    content={message.content}
+                    transcripts={message.transcriptAttachments}
+                  />
+                ) : message.role === "user" ? (
                   <UserTurn
                     key={message.id}
                     content={message.content}
@@ -129,11 +136,19 @@ export function MessageList({
 
               {pending && !pending.reloading && (
                 <>
-                  <UserTurn
-                    content={pending.content}
-                    images={pending.images}
-                    transcripts={pending.transcripts}
-                  />
+                  {pending.toolResultOf ? (
+                    <ToolResultTurn
+                      toolName={pending.toolResultOf}
+                      content={pending.content}
+                      transcripts={pending.transcripts}
+                    />
+                  ) : (
+                    <UserTurn
+                      content={pending.content}
+                      images={pending.images}
+                      transcripts={pending.transcripts}
+                    />
+                  )}
                   <AssistantTurn
                     content={pending.assistantContent}
                     streaming

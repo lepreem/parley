@@ -74,7 +74,11 @@ function toleratedColumns(): Record<string, string[]> {
  * must leave the row's text as it was, which the history text cache keeps by
  * id. A table not listed tolerates nothing.
  */
-const TOLERATED_UPDATES: Record<string, string[]> = {};
+const TOLERATED_UPDATES: Record<string, string[]> = {
+  // A background tool call: no text, only where the call is. What it is
+  // stays as it was written.
+  async_tool_calls: ["status", "attempts", "resume_claimed_at"],
+};
 
 // The history text cache keeps message and transcript text by id, so neither
 // may change once written; an edit deletes rows and inserts new ones. A new

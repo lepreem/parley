@@ -1,5 +1,7 @@
 import { AVATAR_COLORS, AVATAR_GLYPHS } from "@parley/contract/avatars";
 import { USERNAME_MAX_LENGTH } from "@parley/contract/profile";
+import type { ReasoningEffort } from "@parley/contract";
+import type { Tier } from "@parley/contract/tiers";
 import type { StoredSource } from "@parley/server-kit/webSources";
 import {
   bigint,
@@ -46,6 +48,14 @@ export const storageLedgerStatusEnum = pgEnum("storage_ledger_status", [
 ] as const);
 export const DEFAULT_CONVERSATION_TITLE = "New conversation";
 export const chatRoleEnum = pgEnum("chat_role", ["user", "assistant"] as const);
+/** Where a background tool call is: see AsyncToolCalls. */
+export const asyncToolCallStatusEnum = pgEnum("async_tool_call_status", [
+  "pending",
+  "ready",
+  "resuming",
+  "resumed",
+  "failed",
+] as const);
 /**
  * The picture a user picked, from the lists in @parley/contract/avatars, so
  * the client, the API's validation and the database share one list. Adding an
@@ -260,6 +270,10 @@ export const ChatMessages = pgTable(
     // The web pages an assistant message found or read, with the text of the
     // ones it read for the turns after it, and the ones it couldn't open.
     sources: jsonb("sources").$type<StoredSource[]>().default([]).notNull(),
+    // A user-role message Parley wrote rather than the user: the result of a
+    // background tool call (AsyncToolCalls), named by the tool. Null for
+    // everything the user wrote and every assistant message.
+    toolResultOf: text("tool_result_of"),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -388,6 +402,70 @@ export const StorageLedger = pgTable(
   },
   (table) => [
     index("storage_ledger_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+  ],
+).enableRLS();
+
+/**
+ * A tool call the model made that goes on in the background, like fetching a
+ * video's captions. The reply that made it is saved, and once the work is
+ * done the model is asked again with its result, as a new message in the chat.
+ *
+ * - pending: the work is going on.
+ * - ready: it's done, and the model is due to be asked.
+ * - resuming: an instance is asking it (resume_claimed_at says since when).
+ * - resumed: the result and the model's answer are saved.
+ * - failed: asking the model failed too many times.
+ *
+ * Deleting the reply that made the call, as an edit before it does, deletes
+ * the call with it, so no result comes back into history that's gone.
+ */
+export const AsyncToolCalls = pgTable(
+  "async_tool_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => Conversations.id, { onDelete: "cascade" }),
+    // The reply the model made the call in. Hanging off a message makes the
+    // row written-once, so its trigger tolerates only the columns below
+    // that track the call (drizzle/0016_async_tool_calls_immutable.sql).
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => ChatMessages.id, { onDelete: "cascade" }),
+    toolName: text("tool_name").notNull(),
+    // What the work is (an AsyncKind, like "audioJob") and its id, which the
+    // code that does it announces when it's done.
+    kind: text("kind").notNull(),
+    resourceId: text("resource_id").notNull(),
+    // The turn's choices, so the model is asked again the way it was asked.
+    tier: text("tier").$type<Tier>().notNull(),
+    chosenModelId: text("chosen_model_id").notNull(),
+    reasoningEffort: text("reasoning_effort").$type<ReasoningEffort>(),
+    webSearch: boolean("web_search").notNull(),
+
+    status: asyncToolCallStatusEnum("status").default("pending").notNull(),
+    // How many times the model has been asked with the result.
+    attempts: integer("attempts").default(0).notNull(),
+    resumeClaimedAt: timestamp("resume_claimed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    // Finding the calls waiting on work that just finished.
+    index("async_tool_calls_resource_idx").on(
+      table.kind,
+      table.resourceId,
+      table.status,
+    ),
+    // The sweep: calls still pending or ready, oldest first.
+    index("async_tool_calls_status_created_idx").on(
       table.status,
       table.createdAt,
     ),

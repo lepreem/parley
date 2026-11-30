@@ -6,18 +6,31 @@
  * is everything that happens before the response goes back: the request, the
  * claim, the reads, the checks and the prompt. Everything after (asking the
  * model, saving, the stream's events) is in reply.ts.
+ *
+ * A turn can also start with no request: when a tool the model left working
+ * in the background is done, resumeCalls() answers its result (at the end).
  */
 
 import type { Context } from "hono";
 import type { z } from "zod";
 import { randomUUID } from "node:crypto";
-import type { ChatModel, ReasoningEffort, TurnStats } from "@parley/contract";
+import type {
+  ChatModel,
+  MessageAttachmentInput,
+  ReasoningEffort,
+  TurnStats,
+} from "@parley/contract";
 import { CAPABILITIES, howToReach, type Tier } from "@parley/contract/tiers";
 import { logger } from "@parley/server-kit/runtime/logger";
 import * as data from "../data";
 import { chat } from "../ai";
 import * as memory from "../memory";
-import { measureStep, withTurnMetrics } from "../metrics/turnMetrics";
+import * as agentTools from "../agentTools";
+import {
+  measureStep,
+  withTurnMetrics,
+  type TurnMetrics,
+} from "../metrics/turnMetrics";
 import { refusalOf } from "../middleware/auth.middleware";
 import type { messageCreateBodySchema } from "../schema/messages.schema";
 import * as uploads from "../uploads/uploads";
@@ -51,37 +64,54 @@ export function run(
   { replacing }: { replacing?: string } = {},
 ) {
   return withTurnMetrics(request.conversationId, async (metrics) => {
-    // The conversation, so no other turn answers it at the same time, and
-    // the attachments, so none is deleted while the turn reads them.
-    const claim = claimTurn(request);
-
-    let prepared: PreparedTurn;
-    try {
-      prepared = await prepareTurn(request, claim, replacing);
-      if (replacing !== undefined) {
-        await measureStep("rewindTo", undefined, () =>
-          rewindTo(request, claim, replacing),
-        );
-      }
-    } catch (error) {
-      // Released before answering, so a client that retries at once doesn't
-      // meet its own claim.
-      await claim.release();
-      if (error instanceof TurnRejected) {
-        return c.json(error.body, error.status);
-      }
-      throw error;
+    const started = await startTurn(request, metrics, replacing);
+    if (started instanceof TurnRejected) {
+      return c.json(started.body, started.status);
     }
-
-    const reply = openReply(request, metrics);
-    // Not awaited: the response goes back now, and the reply is written and
-    // saved whether or not the client stays to read it. GET .../messages is
-    // the source of truth.
-    void writeReply(request, claim, prepared, reply).catch((error: unknown) =>
-      logger.error("Writing a reply failed", error),
-    );
-    return reply.respond(c);
+    return started.reply.respond(c);
   });
+}
+
+/**
+ * Claims, reads, checks and prepares the turn, then starts the reply: the
+ * reply and how its writing ends, or why the turn can't run.
+ */
+async function startTurn(
+  request: TurnRequest,
+  metrics: TurnMetrics,
+  replacing?: string,
+) {
+  // The conversation, so no other turn answers it at the same time, and
+  // the attachments, so none is deleted while the turn reads them.
+  const claim = claimTurn(request);
+
+  let prepared: PreparedTurn;
+  try {
+    prepared = await prepareTurn(request, claim, replacing);
+    if (replacing !== undefined) {
+      await measureStep("rewindTo", undefined, () =>
+        rewindTo(request, claim, replacing),
+      );
+    }
+  } catch (error) {
+    // Released before answering, so a client that retries at once doesn't
+    // meet its own claim.
+    await claim.release();
+    if (error instanceof TurnRejected) return error;
+    throw error;
+  }
+
+  const reply = openReply(request, metrics);
+  // Not awaited by run(): the response goes back now, and the reply is
+  // written and saved whether or not the client stays to read it. GET
+  // .../messages is the source of truth.
+  const written = writeReply(request, claim, prepared, reply).catch(
+    (error: unknown) => {
+      logger.error("Writing a reply failed", error);
+      return "failed" as const;
+    },
+  );
+  return { reply, written };
 }
 
 /* ------------------------------------------------------------- the request */
@@ -104,6 +134,11 @@ export type TurnRequest = {
   audioUploadIds: string[];
   /** The conversation's head as the client last saw it. */
   expectedLastMessageId: string | null;
+  /**
+   * Set when the message isn't the user's but a background tool's result
+   * (resumeCalls): the tool, and the call it answers.
+   */
+  toolResult?: { toolName: string; asyncToolCallId: string };
 };
 
 /** The turn a validated POST or PATCH .../messages asks for. */
@@ -127,6 +162,14 @@ export function requestFrom(
     chosenModelId,
     reasoningEffort,
     webSearch: webSearch ?? false,
+    ...attachmentFields(attachments),
+    expectedLastMessageId: lastMessageId,
+  };
+}
+
+/** A turn's attachments, as the claim and the reads take them. */
+function attachmentFields(attachments: readonly MessageAttachmentInput[]) {
+  return {
     attachmentIds: attachments.map((attachment) =>
       attachment.type === "image"
         ? attachment.imageUploadId
@@ -138,7 +181,6 @@ export function requestFrom(
     audioUploadIds: attachments.flatMap((attachment) =>
       attachment.type === "transcript" ? [attachment.audioUploadId] : [],
     ),
-    expectedLastMessageId: lastMessageId,
   };
 }
 
@@ -617,4 +659,86 @@ async function rewindTo(
       uploadId,
     })),
   );
+}
+
+/* ------------------------------------------------ a background tool's result */
+
+/**
+ * How many times a result tries for the chat when it moved on in between,
+ * as when the user sends a message the moment the result is due.
+ */
+const RESUME_CLAIM_TRIES = 3;
+
+/**
+ * Asks the model again for each call, with what came of the work it left
+ * going, as a new message in the chat: what agentTools/asyncWork.ts ends in.
+ * A call that can't be answered now (the chat is busy, or the model failed)
+ * is handed back for the sweep to try again.
+ */
+export async function resumeCalls(asyncToolCallIds: readonly string[]) {
+  for (const id of asyncToolCallIds) {
+    await resumeCall(id).catch((error: unknown) =>
+      log.error("Answering a background tool's result failed", error, {
+        asyncToolCallId: id,
+      }),
+    );
+  }
+}
+
+async function resumeCall(asyncToolCallId: string) {
+  // Only one instance gets the call, however many heard it was ready.
+  const call = await data.asyncToolCalls.claimForResume(asyncToolCallId);
+  if (!call) return;
+
+  let outcome: "saved" | "cancelled" | "failed" | "busy" = "busy";
+  try {
+    const result = await agentTools.resultOf(call);
+    for (let tries = 0; tries < RESUME_CLAIM_TRIES; tries++) {
+      // The head the result goes after: whatever the chat is at now.
+      const conversation = await data.conversations.findOwnedConversation(
+        call.userId,
+        call.conversationId,
+      );
+      // A deleted chat took the call with it.
+      if (!conversation) return;
+
+      const request: TurnRequest = {
+        userId: call.userId,
+        tier: call.tier,
+        conversationId: call.conversationId,
+        content: `[From Parley, not the user: ${call.toolName} has finished.] ${result.text}`,
+        chosenModelId: call.chosenModelId,
+        reasoningEffort: call.reasoningEffort ?? undefined,
+        webSearch: call.webSearch,
+        ...attachmentFields(result.attachments),
+        expectedLastMessageId: conversation.lastMessageId,
+        toolResult: { toolName: call.toolName, asyncToolCallId: call.id },
+      };
+      const started = await withTurnMetrics(call.conversationId, (metrics) =>
+        startTurn(request, metrics),
+      );
+      if (!(started instanceof TurnRejected)) {
+        outcome = await started.written;
+        return;
+      }
+      // Anything but the chat being busy won't change by trying again now.
+      if (started.status !== 409) {
+        log.warn("A background tool's result was turned away", {
+          asyncToolCallId: call.id,
+          status: started.status,
+          message: started.body.message,
+        });
+        outcome = "failed";
+        return;
+      }
+    }
+  } finally {
+    // Saved marks the call resumed in the same transaction. A busy chat
+    // isn't the call's fault, so it doesn't count towards giving up.
+    if (outcome !== "saved") {
+      await data.asyncToolCalls.releaseResume(call.id, {
+        attempted: outcome !== "busy",
+      });
+    }
+  }
 }

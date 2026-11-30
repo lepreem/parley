@@ -60,13 +60,14 @@ const MAX_PAGE_CHARS = 40_000;
  * however it goes: `done` once it's saved, `cancelled` if it was stopped
  * before anything came, `error` if the model failed. Saving lets go of the
  * claim in the same transaction; any other ending lets go of it here.
+ * Returns which of the three it was.
  */
 export async function writeReply(
   request: TurnRequest,
   claim: TurnClaim,
   prepared: PreparedTurn,
   reply: Reply,
-) {
+): Promise<"saved" | "cancelled" | "failed"> {
   try {
     // A conversation's first turn is named alongside its reply.
     const title =
@@ -78,7 +79,7 @@ export async function writeReply(
     if (!answer) {
       await claim.release();
       reply.cancelled();
-      return;
+      return "cancelled";
     }
 
     const lastMessageId = await saveTurn(
@@ -96,9 +97,11 @@ export async function writeReply(
       },
       prepared.contextStats,
     );
+    return "saved";
   } catch (error) {
     await claim.release();
     reply.failed(error);
+    return "failed";
   } finally {
     reply.close();
   }
@@ -150,13 +153,25 @@ type ModelTimings = Pick<
 /**
  * Opens the reply's stream and its entry. The entry holds the user's message
  * too, which isn't saved until the turn is.
+ *
+ * A reply to a background tool's result has no request reading its stream,
+ * so the user's pages are told it started: the entry may be on another
+ * instance than the one their pages read.
  */
 export function openReply(request: TurnRequest, metrics: TurnMetrics): Reply {
+  const toolResultOf = request.toolResult?.toolName;
   const entry = memory.repliesInProgress.add(
     request.userId,
     request.conversationId,
     request.content,
+    toolResultOf,
   );
+  if (toolResultOf !== undefined) {
+    eventHub.send(request.userId, "replyStarted", {
+      conversationId: request.conversationId,
+      toolResultOf,
+    });
+  }
   const sseEvents = new SSEEventQueue<ReplyStreamEvents>();
 
   const modelStartedAfterMs = msSince(metrics.startedAt);
@@ -221,8 +236,16 @@ export function openReply(request: TurnRequest, metrics: TurnMetrics): Reply {
 
 /* -------------------------------------------------------- asking the model */
 
-/** What the model wrote, and the pages it found or read on the way. */
-type Answer = { content: string; stopped: boolean; sources: StoredSource[] };
+/**
+ * What the model wrote, the pages it found or read on the way, and the
+ * tools it left working in the background.
+ */
+type Answer = {
+  content: string;
+  stopped: boolean;
+  sources: StoredSource[];
+  asyncCalls: agentTools.StartedAsyncCall[];
+};
 
 /**
  * The model's reply, streamed to the client as it comes. While it answers,
@@ -238,18 +261,24 @@ async function askModel(
   { entry, listeners }: Reply,
 ): Promise<Answer | null> {
   const sources: StoredSource[] = [];
+  const asyncCalls: agentTools.StartedAsyncCall[] = [];
   let answer: Answer;
   try {
     const content = await chat.complete(
       request.chosenModelId,
       prepared.prompt,
-      chatOptionsFor(request, prepared, { sources, entry, listeners }),
+      chatOptionsFor(request, prepared, {
+        sources,
+        asyncCalls,
+        entry,
+        listeners,
+      }),
     );
-    answer = { content, stopped: false, sources };
+    answer = { content, stopped: false, sources, asyncCalls };
   } catch (error) {
     if (!entry.stopped) throw error;
     if (entry.text.length === 0) return null;
-    answer = { content: entry.text, stopped: true, sources };
+    answer = { content: entry.text, stopped: true, sources, asyncCalls };
   }
   listeners.onModelFinished();
   return answer;
@@ -258,17 +287,20 @@ async function askModel(
 /**
  * How the model is asked: the turn's choices, Parley's own tools, and the
  * web's when the turn searches. Each page the model finds or reads goes in
- * `sources`, and every piece of the reply to the listeners.
+ * `sources`, each tool it leaves working in `asyncCalls`, and every piece of
+ * the reply to the listeners.
  */
 function chatOptionsFor(
   request: TurnRequest,
   prepared: PreparedTurn,
   {
     sources,
+    asyncCalls,
     entry,
     listeners,
   }: {
     sources: StoredSource[];
+    asyncCalls: agentTools.StartedAsyncCall[];
     entry: Reply["entry"];
     listeners: Reply["listeners"];
   },
@@ -287,6 +319,11 @@ function chatOptionsFor(
           user: { userId: request.userId, tier: request.tier },
           conversationId: request.conversationId,
           onCall: listeners.onToolCall,
+          // A reply to a background tool's result doesn't start more, so a
+          // chain of them stops at one.
+          ...(request.toolResult
+            ? {}
+            : { onAsyncStarted: (call) => asyncCalls.push(call) }),
         })
       : undefined,
     ...(request.webSearch
@@ -364,9 +401,9 @@ async function titleForFirstTurn(request: TurnRequest) {
 /* ------------------------------------------------------------------ saving */
 
 /**
- * Saves both messages and lets go of the claim in one transaction, then
- * keeps their text for the next turn's history read. Returns the
- * conversation's new head.
+ * Saves both messages and lets go of the claim in one transaction, with the
+ * tools the reply left working, then keeps their text for the next turn's
+ * history read. Returns the conversation's new head.
  */
 async function saveTurn(
   request: TurnRequest,
@@ -392,8 +429,23 @@ async function saveTurn(
         ...prepared.historyCharCounts,
       ]),
       claimToken: claim.token,
+      ...(request.toolResult ? { toolResult: request.toolResult } : {}),
+      asyncCalls: answer.asyncCalls.map((call) => ({
+        ...call,
+        userId: request.userId,
+        conversationId: request.conversationId,
+        tier: request.tier,
+        chosenModelId: request.chosenModelId,
+        reasoningEffort: request.reasoningEffort ?? null,
+        webSearch: request.webSearch,
+      })),
     }),
   );
+  // Work quick enough to finish while the model was still writing said so
+  // before its call was saved, to nobody: it's checked again now.
+  for (const call of answer.asyncCalls) {
+    agentTools.workMayBeDone(call.kind, call.resourceId, request.userId);
+  }
   memory.historyText.rememberTurn(request.userId, request.conversationId, {
     userMessageId: saved.userMessageId,
     content: request.content,
