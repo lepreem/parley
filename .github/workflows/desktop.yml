@@ -2,8 +2,10 @@ name: Desktop app
 
 # Builds the desktop app on each platform and uses it there: desktop/scripts/
 # smoke.mts opens the packaged app and transcribes a clip. A tag like v0.2.0
-# also publishes the builds as a GitHub release, which is what the download page
-# and the app's "new version" notice read. The tag must match
+# also puts the builds in a draft GitHub release; `npm run sign-release` in
+# desktop/ signs and publishes it, away from GitHub, where the signing key is.
+# The download page and the app's Update button read the published release.
+# The tag must match
 # desktop/package.json's version.
 
 on:
@@ -119,4 +121,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           (cd builds && sha256sum -- * > SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" builds/* --generate-notes
+          gh release create "$GITHUB_REF_NAME" builds/* --generate-notes --draft

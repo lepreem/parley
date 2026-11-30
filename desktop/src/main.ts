@@ -25,7 +25,14 @@ import { ServerStartError, startServer, type RunningServer } from "./server";
 import type { SetupState } from "./setupState";
 import { userPath } from "./shellPath";
 import { readTailscale, startServe } from "./tailscale";
-import { newerRelease } from "./updates";
+import { downloadPath, installUpdate } from "./installUpdate";
+import {
+  assetFor,
+  download,
+  newerRelease,
+  releaseFile,
+  signedRelease,
+} from "./updates";
 import { bundledYtDlp } from "./ytDlp";
 
 const INSTALL_DOCS = "https://code.claude.com/docs/en/setup";
@@ -284,23 +291,75 @@ function showServerFailure(title: string, output: string) {
   });
 }
 
+let updating = false;
+
 async function offerUpdate() {
   const release = await newerRelease(app.getVersion());
   if (!release) return;
+  const asset = assetFor(
+    process.platform,
+    process.arch,
+    Boolean(process.env.APPIMAGE),
+  );
   const options: MessageBoxOptions = {
     type: "info",
     message: `Parley ${release.version} is available`,
-    detail: "You're on an older version. Download the new one to update.",
-    buttons: ["Download", "Later"],
+    detail: asset
+      ? "You're on an older version. Update now and Parley restarts into the new one."
+      : "You're on an older version. Download the new one to update.",
+    buttons: [asset ? "Update" : "Download", "Later"],
     defaultId: 0,
     cancelId: 1,
   };
-  const { response } = window
-    ? await dialog.showMessageBox(window, options)
-    : await dialog.showMessageBox(options);
-  if (response === 0 && isHttp(release.url)) {
-    void shell.openExternal(release.url);
+  const { response } = await showMessage(options);
+  if (response !== 0) return;
+  if (asset) return updateTo(release, asset);
+  if (isHttp(release.url)) void shell.openExternal(release.url);
+}
+
+/**
+ * Downloads the new build and installs it, only once the release's manifest
+ * is signed by Parley's key and the download matches it. Anything less, like a
+ * release nobody signed, ends at the release page instead.
+ */
+async function updateTo(
+  release: { version: string; url: string },
+  asset: string,
+) {
+  if (updating) return;
+  updating = true;
+  try {
+    const manifest = await signedRelease(release.version, app.getVersion());
+    const sha256 = manifest.files[asset];
+    if (!sha256) throw new Error(`The release has no ${asset}.`);
+    const file = await downloadPath(asset);
+    await download(releaseFile(release.version, asset), file, sha256, (done) =>
+      window?.setProgressBar(done),
+    );
+    window?.setProgressBar(-1);
+    await installUpdate(file);
+  } catch (error) {
+    window?.setProgressBar(-1);
+    const { response } = await showMessage({
+      type: "warning",
+      message: "Parley couldn't update itself",
+      detail: `${(error as Error).message}\n\nYou can download the new version from the release page instead.`,
+      buttons: ["Open Release Page", "Close"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0 && isHttp(release.url)) {
+      void shell.openExternal(release.url);
+    }
+  } finally {
+    updating = false;
   }
+}
+
+function showMessage(options: MessageBoxOptions) {
+  return window
+    ? dialog.showMessageBox(window, options)
+    : dialog.showMessageBox(options);
 }
 
 /** Runs one setup step, showing what it prints, then tries again. */

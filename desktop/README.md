@@ -30,8 +30,11 @@ image and out of every other install.
   running server over its IPC channel which name and account to answer, and
   stops the machine going to sleep by itself in the meantime. The setting is
   `phone-access.json` in the data folder.
-- `src/updates.ts` tells people about a new release. The app can't replace
-  itself on a Mac without a paid signing certificate, so no platform does.
+- `src/updates.ts` tells people about a new release, and its Update button
+  installs it (`src/installUpdate.ts`), but only once the release's manifest is
+  signed by Parley's release key and the download matches it. That key is
+  Parley's own, not Apple's or Microsoft's, so it costs nothing, and its private
+  half never goes near GitHub. Nothing updates until the person clicks.
 
 Everything it keeps is in `~/.parley`, the same as a server started by hand.
 `~/.parley/logs/server.log` has the server's output from the last launch.
@@ -59,7 +62,17 @@ Bump `version` in `package.json`, commit, and push a matching tag:
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The workflow builds and tests all five builds, then publishes them. The download
+The workflow builds and tests all five builds and leaves them in a draft
+release. Then, where the release key is (`~/.config/parley/release-key.pem`):
+
+```sh
+npm run sign-release --prefix desktop -- v0.2.0
+```
+
+That hashes every build itself, checks them against the workflow's
+`SHA256SUMS`, signs the version and hashes into `parley-release.json(.sig)`,
+and publishes the release. An unsigned release still shows up, but its Update
+button ends at the release page. The download
 page links to the latest release's files by name, so those names
 (`artifactName` in `electron-builder.yml`) and `DownloadPage.tsx` move together.
 
