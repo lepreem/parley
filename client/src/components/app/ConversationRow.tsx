@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 import { MAX_TITLE_LENGTH } from "@parley/contract/limits";
 import { Link } from "react-router-dom";
 import type { Conversation } from "../../api/conversations";
@@ -25,6 +25,11 @@ export function ConversationRow({
 }: ConversationRowProps) {
   const server = useServer();
   const [menuOpen, setMenuOpen] = useState(false);
+  // Where a right-click opened the menu, relative to the row; null opens it
+  // under the three dots.
+  const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(
+    null,
+  );
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState(conversation.title);
   const menuRef = useDismissable<HTMLDivElement>(menuOpen, () =>
@@ -36,6 +41,23 @@ export function ConversationRow({
     const title = draftTitle.trim();
     if (title && title !== conversation.title) onRename(title);
     setRenaming(false);
+  };
+
+  // Right-click opens the same menu as the three dots, at the pointer, kept
+  // inside the row so the sidebar doesn't clip it sideways.
+  const openMenuAtPointer = (event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    if (menuRef.current?.contains(event.target as Node)) return;
+    const row = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 160;
+    setMenuAt({
+      left: Math.max(
+        4,
+        Math.min(event.clientX - row.left, row.width - menuWidth - 4),
+      ),
+      top: event.clientY - row.top,
+    });
+    setMenuOpen(true);
   };
 
   if (renaming) {
@@ -61,7 +83,7 @@ export function ConversationRow({
   }
 
   return (
-    <div className="group/row relative">
+    <div className="group/row relative" onContextMenu={openMenuAtPointer}>
       <Link
         to={sectionPath(server, conversation.id)}
         onClick={onOpen}
@@ -77,7 +99,10 @@ export function ConversationRow({
 
       <button
         type="button"
-        onClick={() => setMenuOpen((open) => !open)}
+        onClick={() => {
+          setMenuAt(null);
+          setMenuOpen((open) => !open);
+        }}
         aria-label={`Actions for ${conversation.title}`}
         aria-expanded={menuOpen}
         className={`absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-faint transition-opacity hover:bg-sunk hover:text-ink focus-visible:opacity-100 ${
@@ -92,7 +117,8 @@ export function ConversationRow({
       {menuOpen && (
         <div
           ref={menuRef}
-          className="absolute right-1 top-9 z-30 w-40 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg"
+          style={menuAt ?? undefined}
+          className={`absolute z-30 ${menuAt ? "" : "right-1 top-9"} w-40 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg`}
         >
           <button
             type="button"
