@@ -27,6 +27,7 @@ const namespaceModules = [
   { file: srcDirectory("ai/chat/index"), name: "chat" },
   { file: srcDirectory("ai/transcription/index"), name: "transcription" },
   { file: srcDirectory("auth/index"), name: "auth" },
+  { file: srcDirectory("chat/turn"), name: "turns" },
   { file: srcDirectory("data/index"), name: "data" },
   { file: srcDirectory("guest/index"), name: "guest" },
   ...modulesIn("data", ".data.ts"),
@@ -35,6 +36,10 @@ const namespaceModules = [
   { file: srcDirectory("message-queue/index"), name: "mq" },
   { file: srcDirectory("recurring/index"), name: "recurring" },
   { file: srcDirectory("recurring/guestSweep"), name: "guestSweep" },
+  {
+    file: srcDirectory("recurring/asyncToolCallSweep"),
+    name: "asyncToolCallSweep",
+  },
   { file: srcDirectory("recurring/storageSweep"), name: "storageSweep" },
   { file: srcDirectory("storage/bucket"), name: "bucket" },
   { file: srcDirectory("storage/sign"), name: "sign" },
@@ -68,6 +73,8 @@ const entryModules = [
   },
   { directory: srcDirectory("youtubeCaptions"), entry: "index" },
   { directory: srcDirectory("auth"), entry: "index" },
+  // A turn's steps are reached only through its story, turns.run().
+  { directory: srcDirectory("chat"), entry: "turn" },
   { directory: srcDirectory("data"), entry: "index" },
   { directory: srcDirectory("db"), entry: "index" },
   // Everything only guests have; outside it a guest is just a tier.

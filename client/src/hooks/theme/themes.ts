@@ -1,8 +1,8 @@
 /**
- * The palettes a person can pick. Each is an accent colour only: backgrounds,
- * borders and text are the same greys in all of them. The colours live in
- * themes.css, once for light and once for dark; themes.test.ts fails if a
- * palette here is missing there, or sets more than the accent.
+ * The palettes a person can pick. Each is an accent colour, with backgrounds
+ * and borders faintly tinted to match; text is the same neutral in all of
+ * them. The colours live in themes.css, once for light and once for dark;
+ * themes.test.ts fails if a palette here is missing there, or tints text.
  */
 // The ids are what's saved on each device, so they keep their old names.
 export const THEMES = [

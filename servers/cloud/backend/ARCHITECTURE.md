@@ -73,8 +73,17 @@ does with a message, with `yt_` on the ones only YouTube uploads go through:
 | ----------------------------------- | ------------------- | -------------------------------- |
 | `yt_fetch_captions_single_consumer` | api → api           | `{ audioUploadId, url, userId }` |
 | `transcribe_audio`                  | api → api           | `{ audioUploadId }`              |
+| `resume_agent_tool_calls`           | api → api           | `{ kind, resourceId, userId }`   |
 
-The API publishes to both and consumes them too. A queue is what keeps an
+The API publishes to all three and consumes them too.
+
+`resume_agent_tool_calls` says background work an agent tool started may be
+done, like a video's captions after `add_youtube_transcript`. Its consumer
+marks the calls waiting on it ready and asks the model again with the result,
+as a new message in the chat (`src/agentTools/asyncWork.ts`). The calls'
+rows in `async_tool_calls` carry them from there, not the message: a sweep
+every 30 seconds (`src/recurring/asyncToolCallSweep.ts`) picks up any whose
+message was lost or whose chat was busy. A queue is what keeps an
 upload's job across a restart or deploy, and what holds back the ones over
 the concurrency limit until there's room.
 
@@ -173,7 +182,8 @@ There are two kinds of stream, and both are read with fetch, not EventSource
 (EventSource can't POST):
 
 - **A chat reply** is the response to the POST or PATCH that asks for it:
-  `delta` per model chunk, then `done`, `cancelled` or `error`, and then it
+  `delta` per model chunk (with `activity` and `toolCall` as the model works),
+  then `done`, `cancelled` or `error`, and then it
   closes. The turn runs apart from the connection, so a client that leaves
   mid-reply still gets the turn saved.
 - **`GET /events`** stays open for as long as the page does. It carries
@@ -182,7 +192,7 @@ There are two kinds of stream, and both are read with fetch, not EventSource
 
 | What                                       | Where                                                     |
 | ------------------------------------------ | --------------------------------------------------------- |
-| A chat reply's stream                      | `src/chat/replyStream.ts`                                 |
+| A chat reply's stream                      | `src/chat/reply.ts`, started by `src/chat/turn.ts`        |
 | Replies being written, for stop and reload | `src/memory/repliesInProgress.ts`                         |
 | The queue between a reply and its stream   | `@parley/server-kit/sse/eventQueue`                       |
 | `GET /events`, one stream per user         | `src/sse/hub.ts`, `src/controllers/events.controller.ts`  |

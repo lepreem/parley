@@ -6,7 +6,13 @@ const {
   mockMoveConversation,
   mockFindUserProjects,
   mockCreateProject,
+  mockFindYoutubeTranscript,
+  mockCreateAudioJob,
+  mockPublish,
 } = vi.hoisted(() => ({
+  mockFindYoutubeTranscript: vi.fn(),
+  mockCreateAudioJob: vi.fn(),
+  mockPublish: vi.fn(),
   mockFindUserConversations: vi.fn(),
   mockRenameConversation: vi.fn(),
   mockMoveConversation: vi.fn(),
@@ -32,6 +38,23 @@ vi.mock("../../src/data/projects.data", async (importActual) => ({
   createProject: mockCreateProject,
 }));
 
+vi.mock("../../src/data/transcripts.data", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/data/transcripts.data")>()),
+  findYoutubeTranscript: mockFindYoutubeTranscript,
+}));
+
+vi.mock("../../src/data/jobs.data", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/data/jobs.data")>()),
+  createAudioJob: mockCreateAudioJob,
+  // The person has no copy of the video yet.
+  findOwnYoutubeJob: vi.fn(async () => null),
+}));
+
+vi.mock("../../src/message-queue/rabbitmq", () => ({
+  publish: mockPublish,
+  broadcast: vi.fn(async () => {}),
+}));
+
 import { createApp } from "../../src/app";
 import * as agentTools from "../../src/agentTools";
 import { resetRateLimits } from "../../src/memory/rateLimitCounts";
@@ -52,13 +75,19 @@ const conversationRow = {
 
 const onCall = vi.fn();
 
-/** The tools of a turn answered for `tier`, on a freshly built app. */
-async function toolsFor(tier: "free" | "guest") {
+const onAsyncStarted = vi.fn();
+
+/**
+ * The tools of a turn answered for `tier`, on a freshly built app; with
+ * `async`, for a turn that saves the background calls it makes.
+ */
+async function toolsFor(tier: "free" | "guest", { async = false } = {}) {
   await createApp();
   return agentTools.forTurn({
     user: { userId, tier },
     conversationId,
     onCall,
+    ...(async ? { onAsyncStarted } : {}),
   });
 }
 
@@ -193,5 +222,59 @@ describe("agent tools", () => {
 
     expect(response.status).toBe(401);
     expect(mockFindUserConversations).not.toHaveBeenCalled();
+  });
+
+  describe("a tool whose work goes on in the background", () => {
+    const youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+
+    beforeEach(() => {
+      mockFindYoutubeTranscript.mockResolvedValue(null);
+      mockCreateAudioJob.mockResolvedValue(undefined);
+      mockPublish.mockResolvedValue(undefined);
+    });
+
+    it("is offered only to a turn that can save the call", async () => {
+      const names = async (async: boolean) =>
+        (await toolsFor("free", { async })).definitions.map((d) => d.name);
+
+      expect(await names(false)).not.toContain("add_youtube_transcript");
+      expect(await names(true)).toContain("add_youtube_transcript");
+    });
+
+    it("tells the turn the work started, and the model the result comes later", async () => {
+      const { run } = await toolsFor("free", { async: true });
+
+      const output = await run(
+        "add_youtube_transcript",
+        JSON.stringify({ youtubeUrl, useCaptionsIfAvailable: true }),
+      );
+
+      const [answer, note] = output.split("\n");
+      const { status, body } = parsed(answer!);
+      expect(status).toBe(200);
+      expect(note).toMatch(/new message in this chat/);
+      expect(onAsyncStarted).toHaveBeenCalledWith({
+        toolName: "add_youtube_transcript",
+        kind: "audioJob",
+        resourceId: body.audioUploadId,
+      });
+      expect(mockPublish).toHaveBeenCalledWith(
+        "yt_fetch_captions_single_consumer",
+        expect.objectContaining({ audioUploadId: body.audioUploadId }),
+      );
+    });
+
+    it("starts nothing when the route turns the call away", async () => {
+      const { run } = await toolsFor("free", { async: true });
+
+      const output = await run(
+        "add_youtube_transcript",
+        JSON.stringify({ youtubeUrl, useCaptionsIfAvailable: false }),
+      );
+
+      expect(parsed(output).status).toBe(400);
+      expect(onAsyncStarted).not.toHaveBeenCalled();
+      expect(mockCreateAudioJob).not.toHaveBeenCalled();
+    });
   });
 });

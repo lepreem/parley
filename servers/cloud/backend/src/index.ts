@@ -3,6 +3,8 @@ import { eventHub, relayServerEvents } from "./sse/hub";
 
 import * as mq from "./message-queue";
 import * as recurring from "./recurring";
+import * as agentTools from "./agentTools";
+import * as turns from "./chat/turn";
 import { onShutdown } from "@parley/server-kit/runtime/shutdown";
 import {
   getTranscriptionConcurrency,
@@ -57,7 +59,21 @@ await mq.consume(mq.queues.YT_FETCH_CAPTIONS, handleYoutubeCaptionsJob, {
   attempts: 2,
 });
 
-// The storage and guest sweeps, every hour (src/recurring/).
+// Background tool calls whose work may be done (agentTools/asyncWork.ts).
+// The handler only marks the calls ready and starts their replies, without
+// waiting for them, so a message is settled at once; the calls' rows, not the
+// message, carry them from there, and the sweep picks up any left behind.
+await mq.consume(
+  mq.queues.RESUME_AGENT_TOOL_CALLS,
+  async (work) => {
+    const ready = await agentTools.readyCalls(work);
+    void turns.resumeCalls(ready);
+  },
+  { attempts: 3 },
+);
+
+// The sweeps (src/recurring/): storage and guests every hour, background tool
+// calls every 30 seconds.
 const stopRecurring = recurring.start();
 
 /**

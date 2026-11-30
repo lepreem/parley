@@ -8,8 +8,12 @@ const byKey = createRepliesInProgress();
 const keyOf = (userId: string, conversationId: string) =>
   `${userId}/${conversationId}`;
 
-export const add = (userId: string, conversationId: string, content: string) =>
-  byKey.add(keyOf(userId, conversationId), content);
+export const add = (
+  userId: string,
+  conversationId: string,
+  content: string,
+  toolResultOf?: string,
+) => byKey.add(keyOf(userId, conversationId), content, toolResultOf);
 
 export const find = (userId: string, conversationId: string) =>
   byKey.find(keyOf(userId, conversationId));

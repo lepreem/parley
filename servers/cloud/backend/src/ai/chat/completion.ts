@@ -1,4 +1,11 @@
-/** One chat call to OpenRouter: the request, streamed or not, under time limits. */
+/**
+ * Asking OpenRouter's chat model for a reply, under time limits.
+ *
+ * Start at complete(), at the bottom: it builds the request, then either
+ * streams the reply through callModelUntilAnswered (a chat turn, which can
+ * take several calls when the model uses Parley's tools; each is
+ * callModelOnce) or asks once with callModelWithoutStreaming (a title).
+ */
 
 import type { OpenRouter } from "@openrouter/sdk";
 import type {
@@ -158,7 +165,7 @@ function replyText(response: OpenResponsesResult) {
     .join("");
 }
 
-async function nonStreamChatAI(
+async function callModelWithoutStreaming(
   sender: OpenRouter,
   responsesRequest: ResponsesRequest,
   abortSignal: AbortSignal,
@@ -254,7 +261,7 @@ function replayOf(item: OutputItems): InputsUnion1 | undefined {
   }
 }
 
-async function streamChatAI(
+async function callModelOnce(
   sender: OpenRouter,
   responsesRequest: ResponsesRequest,
   onDelta: (delta: string) => void | Promise<void>,
@@ -334,11 +341,16 @@ async function streamChatAI(
 }
 
 /**
- * The reply, going back to the model with what `tools` answered for as long
- * as it calls them. Each round's text streams to onDelta as it comes, a blank
- * line apart from the round before.
+ * The reply, which can take several calls to the model. The web's tools run
+ * on OpenRouter's side, inside one call: the text just pauses while they do.
+ * Parley's own tools run here, so a call that asks for them ends there; we
+ * run them, then call the model again with what they answered. Each call is
+ * a round, and this goes round until one ends without asking for a tool.
+ *
+ * Each round's text streams to onDelta as it comes, a blank line apart from
+ * the round before.
  */
-async function streamReply(
+async function callModelUntilAnswered(
   sender: OpenRouter,
   responsesRequest: ResponsesRequest & { input: InputsUnion1[] },
   onDelta: (delta: string) => void | Promise<void>,
@@ -354,7 +366,7 @@ async function streamReply(
 
   for (let roundNumber = 0; roundNumber < MAX_TOOL_ROUNDS; roundNumber++) {
     let roundStarted = false;
-    const round = await streamChatAI(
+    const round = await callModelOnce(
       sender,
       { ...responsesRequest, input },
       async (delta) => {
@@ -461,6 +473,8 @@ function toolsOf(
   return tools.length > 0 ? tools : undefined;
 }
 
+/* --------------------------------------------------------- where it starts */
+
 /** The reply, sent through `sender`: streamed to onDelta when it's given. */
 export async function complete(
   sender: OpenRouter,
@@ -510,7 +524,14 @@ export async function complete(
 
   return withTimeout(timeoutOptions, (ctx) =>
     onDelta
-      ? streamReply(sender, responsesRequest, onDelta, functionTools, opts, ctx)
-      : nonStreamChatAI(sender, responsesRequest, ctx.abortSignal),
+      ? callModelUntilAnswered(
+          sender,
+          responsesRequest,
+          onDelta,
+          functionTools,
+          opts,
+          ctx,
+        )
+      : callModelWithoutStreaming(sender, responsesRequest, ctx.abortSignal),
   );
 }
