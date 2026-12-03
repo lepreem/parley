@@ -15,7 +15,11 @@ import { handleYoutubeFetch } from "./src/youtubeFetch";
 
 import { serve } from "@hono/node-server";
 import { createApp } from "./app";
-import { receivePhoneAccess } from "./src/allowedHosts";
+import {
+  forPhone,
+  forThisMachine,
+  receivePhoneAccess,
+} from "./src/allowedHosts";
 
 // From the desktop app, when it started this process. Nothing arrives otherwise.
 process.on("message", receivePhoneAccess);
@@ -39,9 +43,14 @@ await resumeUnfinishedJobs();
 // Listening starts here, on the loopback interface only: nothing on the
 // network can reach it.
 const hostname = "127.0.0.1";
-const server = serve({ fetch: app.fetch, port, hostname }, () => {
+const server = serve({ fetch: forThisMachine(app), port, hostname }, () => {
   logger.info(`Listening on http://${hostname}:${port}`);
 });
+// Refuses everyone until the desktop app turns phone access on.
+const phoneServer =
+  env.PHONE_PORT === undefined
+    ? undefined
+    : serve({ fetch: forPhone(app), port: env.PHONE_PORT, hostname });
 
 mq.consume(
   mq.queues.TRANSCRIBE_DONE,
@@ -98,7 +107,15 @@ onShutdown(
     await mq.stopConsuming();
     // An open event stream would hold the server open until it ended.
     await eventHub.close();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await Promise.all(
+      [server, phoneServer].map(
+        (open) =>
+          new Promise<void>((resolve) => {
+            if (open) open.close(() => resolve());
+            else resolve();
+          }),
+      ),
+    );
     await closeDb();
   },
   { graceMs: 30_000 },

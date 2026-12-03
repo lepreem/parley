@@ -19,34 +19,34 @@ const root = path.resolve("..");
 const build = path.resolve("build");
 const serverDir = path.join(build, "server");
 
-const YT_DLP_VERSION = "2026.10.26";
+const YT_DLP_VERSION = "2026.11.23";
 /** As GitHub lists them for that release, which pins what the app first ships. */
 const YT_DLP_BUILDS: Partial<Record<string, { file: string; sha256: string }>> =
   {
     "darwin-arm64": {
       file: "yt-dlp_macos",
       sha256:
-        "0f922c15ccc0b83eefa1c8bc9104e434318c4bf16e408e1ee93b7745a6efe0aa",
+        "57654854886d0398a798895aadf5173e2749fbb5e249b9f3728022ab376e11fb",
     },
     "darwin-x64": {
       file: "yt-dlp_macos",
       sha256:
-        "0f922c15ccc0b83eefa1c8bc9104e434318c4bf16e408e1ee93b7745a6efe0aa",
+        "57654854886d0398a798895aadf5173e2749fbb5e249b9f3728022ab376e11fb",
     },
     "linux-arm64": {
       file: "yt-dlp_linux_aarch64",
       sha256:
-        "e87e9533e89fe5889abaa21f5114dfe7756d6aa6219b83551add04d48b18e483",
+        "fb847a2e4a9ddc8cf5fcfb4bb7f42ba8969ecf72068def0278074f9d300bd13c",
     },
     "linux-x64": {
       file: "yt-dlp_linux",
       sha256:
-        "767ba9dce7052aa196f8b12652f433d76de128ba168966fa84b6394d5e6c6795",
+        "249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d",
     },
     "win32-x64": {
       file: "yt-dlp.exe",
       sha256:
-        "f5389d3698ecde4ef06f4e6b1ce0294fe9ac1396228c8990b8d3416d6d177a7d",
+        "622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c",
     },
   };
 

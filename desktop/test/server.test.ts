@@ -53,6 +53,16 @@ describe("startServer", () => {
     await server.stop();
   });
 
+  it("gives phones a port apart from this machine's", async () => {
+    const server = await startServer(
+      options(await serverDirWith(HEALTHY.replace("CLIENT_DIR", "PHONE_PORT"))),
+    );
+    const told: unknown = await (await fetch(`${server.url}/health`)).json();
+    expect(told).toBe(String(server.phonePort));
+    expect(server.url).not.toContain(String(server.phonePort));
+    await server.stop();
+  });
+
   it("stops the server by closing its stdin", async () => {
     const server = await startServer(options(await serverDirWith(HEALTHY)));
     await server.stop();

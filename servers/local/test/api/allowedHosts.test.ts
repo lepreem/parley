@@ -1,3 +1,6 @@
+import { request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+import { serve } from "@hono/node-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../core/db", async () =>
@@ -9,10 +12,19 @@ vi.mock("../../core/db", async () =>
 process.env.ALLOWED_HOSTS = "macbook.tail1234.ts.net";
 
 import { createApp } from "../../api/app";
-import { receivePhoneAccess } from "../../api/src/allowedHosts";
+import {
+  forPhone,
+  forThisMachine,
+  receivePhoneAccess,
+} from "../../api/src/allowedHosts";
 
 async function request(url: string, init: RequestInit = {}) {
-  return (await createApp()).request(url, init);
+  return forThisMachine(await createApp())(new Request(url, init));
+}
+
+/** The same, on the port `tailscale serve` is pointed at. */
+async function phoneRequest(url: string, init: RequestInit = {}) {
+  return forPhone(await createApp())(new Request(url, init));
 }
 
 /** A multipart upload, the kind of request a browser sends unasked. */
@@ -25,6 +37,11 @@ function formPost(origin: string) {
 }
 
 describe("requests from off this machine", () => {
+  it("are refused even when the router would misread their path", async () => {
+    const res = await request("http://evil.test/conversations%0A");
+    expect(res.status).toBe(403);
+  });
+
   it("are refused when addressed to another name, as DNS rebinding does", async () => {
     expect((await request("http://evil.test/conversations")).status).toBe(403);
   });
@@ -83,7 +100,7 @@ describe("the desktop app's phone access", () => {
   });
 
   it("answers no one under its name until the app turns it on", async () => {
-    const res = await request(PHONE_URL, fromAccount("me@example.com"));
+    const res = await phoneRequest(PHONE_URL, fromAccount("me@example.com"));
     expect(res.status).toBe(403);
   });
 
@@ -93,21 +110,24 @@ describe("the desktop app's phone access", () => {
     });
 
     it("answers the account that turned it on", async () => {
-      const res = await request(PHONE_URL, fromAccount("me@example.com"));
+      const res = await phoneRequest(PHONE_URL, fromAccount("me@example.com"));
       expect(res.status).toBe(200);
     });
 
     it("refuses another account on the same tailnet", async () => {
-      const res = await request(PHONE_URL, fromAccount("them@example.com"));
+      const res = await phoneRequest(
+        PHONE_URL,
+        fromAccount("them@example.com"),
+      );
       expect(res.status).toBe(403);
     });
 
     it("refuses a request that names no account, as from outside the tailnet", async () => {
-      expect((await request(PHONE_URL)).status).toBe(403);
+      expect((await phoneRequest(PHONE_URL)).status).toBe(403);
     });
 
     it("lets its own page post a form", async () => {
-      const res = await request(`https://${PHONE_NAME}/upload/image`, {
+      const res = await phoneRequest(`https://${PHONE_NAME}/upload/image`, {
         method: "POST",
         headers: {
           Origin: `https://${PHONE_NAME}`,
@@ -124,8 +144,75 @@ describe("the desktop app's phone access", () => {
       expect(res.status).toBe(200);
     });
 
+    it.each(["localhost", "127.0.0.1", "[::1]", "macbook.tail1234.ts.net"])(
+      "refuses another account that says it's asking for %s",
+      async (hostname) => {
+        const res = await phoneRequest(
+          `http://${hostname}/conversations`,
+          fromAccount("them@example.com"),
+        );
+        expect(res.status).toBe(403);
+      },
+    );
+
+    it("isn't reachable under its name on this machine's port", async () => {
+      const res = await request(PHONE_URL, fromAccount("me@example.com"));
+      expect(res.status).toBe(403);
+    });
+
+    it.each(["http://localhost:8080", "https://evil.test", "null"])(
+      "refuses the account's own phone when a page at %s is asking",
+      async (origin) => {
+        const res = await phoneRequest(PHONE_URL, {
+          headers: {
+            Origin: origin,
+            "Tailscale-User-Login": "me@example.com",
+          },
+        });
+        expect(res.status).toBe(403);
+      },
+    );
+
+    it.each(["/conversations", "/conversations%0A", "/", "//", "/%0A"])(
+      "refuses another account over HTTP at %s, whatever its Host",
+      async (path) => {
+        const app = await createApp();
+        const server = serve({
+          fetch: forPhone(app),
+          port: 0,
+          hostname: "127.0.0.1",
+        });
+        await new Promise((resolve) => server.once("listening", resolve));
+        const { port } = server.address() as AddressInfo;
+        const statusFor = (host: string) =>
+          new Promise<number | undefined>((resolve, reject) => {
+            httpRequest(
+              {
+                port,
+                path,
+                host: "127.0.0.1",
+                headers: {
+                  Host: host,
+                  "Tailscale-User-Login": "them@example.com",
+                },
+              },
+              (res) => {
+                res.resume();
+                resolve(res.statusCode);
+              },
+            )
+              .on("error", reject)
+              .end();
+          });
+        expect(await statusFor("localhost")).toBe(403);
+        expect(await statusFor(`127.0.0.1:${port}`)).toBe(403);
+        expect(await statusFor(PHONE_NAME)).toBe(403);
+        await new Promise((resolve) => server.close(resolve));
+      },
+    );
+
     it("still refuses other names", async () => {
-      const res = await request(
+      const res = await phoneRequest(
         "https://evil.test/conversations",
         fromAccount("me@example.com"),
       );
@@ -136,7 +223,7 @@ describe("the desktop app's phone access", () => {
   it("stops answering once the app turns it off", async () => {
     receivePhoneAccess({ hostname: PHONE_NAME, login: "me@example.com" });
     receivePhoneAccess({ hostname: null, login: null });
-    const res = await request(PHONE_URL, fromAccount("me@example.com"));
+    const res = await phoneRequest(PHONE_URL, fromAccount("me@example.com"));
     expect(res.status).toBe(403);
   });
 
@@ -144,7 +231,7 @@ describe("the desktop app's phone access", () => {
     receivePhoneAccess({ hostname: PHONE_NAME, login: "me@example.com" });
     receivePhoneAccess("anything");
     receivePhoneAccess({ hostname: 7 });
-    const res = await request(PHONE_URL, fromAccount("me@example.com"));
+    const res = await phoneRequest(PHONE_URL, fromAccount("me@example.com"));
     expect(res.status).toBe(200);
   });
 });

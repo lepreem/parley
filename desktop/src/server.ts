@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, mkdirSync } from "node:fs";
 import path from "node:path";
-import { freePort } from "./ports";
+import { freePort, PREFERRED_PHONE_PORT } from "./ports";
 
 /** How long the server gets to migrate and pass its checks before it's given up on. */
 const START_TIMEOUT_MS = 3 * 60_000;
@@ -36,7 +36,8 @@ export type ServerOptions = {
 
 export type RunningServer = {
   url: string;
-  port: number;
+  /** The only port phone access serves: it answers just the allowed account. */
+  phonePort: number;
   /** Tells the server which name and account phone access answers, if any. */
   allowPhoneAccess(
     access: { hostname: string; login: string } | undefined,
@@ -75,6 +76,7 @@ export async function startServer(
   options: ServerOptions,
 ): Promise<RunningServer> {
   const port = await freePort();
+  const phonePort = await freePort(PREFERRED_PHONE_PORT);
   const url = `http://127.0.0.1:${port}`;
 
   const logsDir = path.join(options.dataDir, "logs");
@@ -95,6 +97,7 @@ export async function startServer(
         NODE_ENV: "production",
         PATH: options.searchPath,
         PORT: String(port),
+        PHONE_PORT: String(phonePort),
         DATA_DIR: options.dataDir,
         CLIENT_DIR: options.clientDir,
         ...(options.claudePath ? { CLAUDE_PATH: options.claudePath } : {}),
@@ -142,7 +145,7 @@ export async function startServer(
   }
   return {
     url,
-    port,
+    phonePort,
     allowPhoneAccess: (access) => {
       if (!child.connected) return;
       child.send({

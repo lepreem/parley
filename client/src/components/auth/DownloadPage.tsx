@@ -84,6 +84,52 @@ function PlatformDownloads({
   );
 }
 
+const TAILSCALE_DOWNLOAD = "https://tailscale.com/download";
+
+/** Phone access, in the order the desktop app's own window asks for it. */
+const PHONE_STEPS = [
+  "Install Tailscale on this computer, sign in and connect. It's a private network between your own devices, and the free plan is enough.",
+  "Install Tailscale on your phone from the App Store or Google Play, sign in to the same account and connect.",
+  "In Parley's sidebar, choose Use from your phone, then Turn on.",
+  "The first time, Tailscale may ask you to allow HTTPS for your network. Parley opens the page for it.",
+  "Scan the QR code with your phone and add the page to your home screen if you like.",
+];
+
+function PhoneTutorial() {
+  return (
+    <section
+      id="phone"
+      className="rounded-2xl border border-line bg-surface p-5 text-left"
+    >
+      <h2 className="text-sm font-semibold">Use it from your phone</h2>
+      <p className="mt-2 text-[13px] leading-relaxed text-muted">
+        Once Parley is on your computer, you can chat with it from your phone on
+        any network. The connection goes through{" "}
+        <a
+          href={TAILSCALE_DOWNLOAD}
+          target="_blank"
+          rel="noreferrer"
+          className="text-signal-ink hover:underline"
+        >
+          Tailscale
+        </a>
+        , and only your own Tailscale account gets in.
+      </p>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 text-[13px] leading-relaxed text-muted">
+        {PHONE_STEPS.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <p className="mt-3 text-[13px] leading-relaxed text-muted">
+        It works while the computer is awake and Parley is open. Your phone can
+        ask Claude Code or Codex to do whatever it&apos;s allowed to do on this
+        computer, so keep the phone locked. To stop, choose Phone access is on,
+        then Turn off.
+      </p>
+    </section>
+  );
+}
+
 /**
  * Where "Use this computer" leads when the app isn't installed. On this
  * computer, chats go through the person's own Claude Code or Codex and audio is
@@ -133,6 +179,8 @@ export function DownloadPage() {
             {terminal}
           </code>
         </section>
+
+        <PhoneTutorial />
 
         {others.map((platform) => (
           <PlatformDownloads
