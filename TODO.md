@@ -119,11 +119,6 @@ and the database pool. What's left:
   (`api-2`, with its own alias), both listed as upstreams in
   `deploy/parley.caddy`, and `API_INSTANCES=2`. Check the VPS has the memory
   for another 768 MB.
-- **Fewer connections each.** The deployed API's 7 database connections are
-  split between instances, so two get 3 each where a message turn fires 5
-  queries at once. Needing a second instance means having real users, so fix
-  it then by paying for Supabase: production on its own project, off the dev
-  one, so the deployed API doesn't share the pooler's 15 with development.
 - **The old captions queue.** `yt_fetch_captions` was replaced by
   `yt_fetch_captions_single_consumer`. Delete the old one from each broker
   right after this deploys, whatever is left in it
