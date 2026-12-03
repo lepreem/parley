@@ -1,0 +1,4 @@
+[install]
+# The flat layout npm uses: every package hoisted to the root node_modules. The cloud
+# image and the desktop app copy node_modules out of an install, and expect it.
+linker = "hoisted"

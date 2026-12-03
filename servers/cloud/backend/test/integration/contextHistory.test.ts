@@ -115,15 +115,19 @@ describe.skipIf(!testState.databaseUrl)("context history in PostgreSQL", () => {
         role: "user",
         content: "Compare these",
         conversationId,
-        userId,
         createdAt: at(1),
       },
       {
         id: answerId,
         role: "assistant",
         content: "They differ",
+        sources: [
+          { url: "https://a.test/", title: "A", content: "Page A" },
+          { url: "https://cited.test/", title: "Cited" },
+          { url: "https://b.test/", title: "b.test", unread: true },
+          { url: "https://c.test/", title: "C", content: "Page C" },
+        ],
         conversationId,
-        userId,
         createdAt: at(2),
       },
       {
@@ -131,7 +135,6 @@ describe.skipIf(!testState.databaseUrl)("context history in PostgreSQL", () => {
         role: "user",
         content: "Why?",
         conversationId,
-        userId,
         createdAt: at(3),
       },
     ]);
@@ -181,6 +184,31 @@ describe.skipIf(!testState.databaseUrl)("context history in PostgreSQL", () => {
     ]);
   });
 
+  it("brings back the text of the pages a recent reply read, in order", async () => {
+    const history = await read();
+
+    expect(history.map((message) => message.pages)).toEqual([
+      [],
+      [
+        { url: "https://a.test/", title: "A", content: "Page A" },
+        { url: "https://c.test/", title: "C", content: "Page C" },
+      ],
+      [],
+    ]);
+  });
+
+  it("never lets the text of a page out with the messages", async () => {
+    const rows = await messages.findConversationMessages(conversationId);
+
+    expect(rows.find((row) => row.id === answerId)?.sources).toEqual([
+      { url: "https://a.test/", title: "A" },
+      { url: "https://cited.test/", title: "Cited" },
+      { url: "https://b.test/", title: "b.test", unread: true },
+      { url: "https://c.test/", title: "C" },
+    ]);
+    expect(rows.find((row) => row.id === questionId)?.sources).toEqual([]);
+  });
+
   it("reads the window with each message's text and transcripts once", async () => {
     const history = await read();
 
@@ -190,8 +218,16 @@ describe.skipIf(!testState.databaseUrl)("context history in PostgreSQL", () => {
       [questionId, "Compare these"],
     ]);
     expect(history[2].transcripts).toEqual([
-      { audioUploadId: firstAudioId, content: "First transcript" },
-      { audioUploadId: secondAudioId, content: "Second transcript" },
+      {
+        audioUploadId: firstAudioId,
+        content: "First transcript",
+        label: { name: "a.mp3", source: "audio", youtubeVideoId: null },
+      },
+      {
+        audioUploadId: secondAudioId,
+        content: "Second transcript",
+        label: { name: "b.mp3", source: "audio", youtubeVideoId: null },
+      },
     ]);
     expect(history[2].images.map((image) => image.imageUploadId)).toEqual([
       imageId,

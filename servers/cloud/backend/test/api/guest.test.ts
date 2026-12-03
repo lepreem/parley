@@ -13,11 +13,11 @@ vi.mock("../../src/data/users.data", () => ({
   adoptGuest: mockAdoptGuest,
 }));
 
-vi.mock("../../src/auth/auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/auth/auth")>();
+vi.mock("../../src/auth/workos", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/auth/workos")>();
   return {
     ...actual,
-    getAuthSessionFromCode: mockGetAuthSessionFromCode,
+    finishSignIn: mockGetAuthSessionFromCode,
   };
 });
 
@@ -29,7 +29,12 @@ vi.mock("../../src/db", async () => ({
 import { createApp } from "../../src/app";
 import { COOKIE_KEYS } from "../../src/cookies/session";
 import { resetRateLimits } from "../../src/memory/rateLimitCounts";
-import { guestCookieHeader, sessionCookieHeader } from "../helpers/session";
+import {
+  callbackUrl,
+  guestCookieHeader,
+  sessionCookieHeader,
+  signInCookieHeader,
+} from "../helpers/session";
 
 const guestId = "guest_00000000-0000-4000-8000-000000000002";
 const origin = process.env.CLIENT_URL!;
@@ -83,6 +88,13 @@ describe("POST /auth/guest", () => {
     expect(cookie.header).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
     expect(cookie.header).toContain("HttpOnly");
 
+    // No routing cookie, so Caddy sends the guest by address; one an
+    // account left behind is cleared.
+    const route = res.headers
+      .getSetCookie()
+      .find((header) => header.startsWith(`${COOKIE_KEYS.caddyRoute}=`))!;
+    expect(route).toMatch(/^caddy_route=;.*Max-Age=0/);
+
     const me = await app.request("http://localhost/auth/me", {
       headers: { Cookie: cookie.pair },
     });
@@ -118,7 +130,7 @@ describe("POST /auth/guest", () => {
 
     expect(await res.json()).toMatchObject({
       userId: "user_01SIGNEDIN",
-      tier: "signedIn",
+      tier: "free",
     });
     expect(mockEnsureUser).not.toHaveBeenCalled();
   });
@@ -191,12 +203,42 @@ describe("a guest session", () => {
   });
 });
 
+describe("a guest's routing", () => {
+  it("goes by address, with no caddy_route cookie", async () => {
+    const res = await (
+      await createApp()
+    ).request("http://localhost/auth/me", {
+      headers: { Cookie: await guestCookieHeader(guestId) },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses a caddy_route cookie, clearing it", async () => {
+    // Pointing each guest at a different instance would count one address's
+    // guest turns on several of them.
+    const res = await (
+      await createApp()
+    ).request("http://localhost/auth/me", {
+      headers: {
+        Cookie: `${await guestCookieHeader(guestId)}; ${COOKIE_KEYS.caddyRoute}=${guestId}`,
+      },
+    });
+    expect(res.status).toBe(421);
+    const route = res.headers
+      .getSetCookie()
+      .find((header) => header.startsWith(`${COOKIE_KEYS.caddyRoute}=`));
+    expect(route).toMatch(/^caddy_route=;.*Max-Age=0/);
+  });
+});
+
 describe("GET /auth/callback", () => {
   it("moves a guest's chats to the account they sign in to", async () => {
     const res = await (
       await createApp()
-    ).request("http://localhost/auth/callback?code=test", {
-      headers: { Cookie: await guestCookieHeader(guestId) },
+    ).request(callbackUrl(), {
+      headers: {
+        Cookie: `${await guestCookieHeader(guestId)}; ${signInCookieHeader()}`,
+      },
     });
 
     expect(res.status).toBe(302);
@@ -213,12 +255,28 @@ describe("GET /auth/callback", () => {
   it("moves nothing for someone who wasn't a guest", async () => {
     const res = await (
       await createApp()
-    ).request("http://localhost/auth/callback?code=test", {
-      headers: { Cookie: await sessionCookieHeader("user_01OTHER") },
+    ).request(callbackUrl(), {
+      headers: {
+        Cookie: `${await sessionCookieHeader("user_01OTHER")}; ${signInCookieHeader()}`,
+      },
     });
 
     expect(res.status).toBe(302);
     expect(mockAdoptGuest).not.toHaveBeenCalled();
+  });
+
+  // The link someone else started: a guest who opens it keeps their chats.
+  it("moves nothing when the browser didn't start the sign-in", async () => {
+    const res = await (
+      await createApp()
+    ).request(callbackUrl(), {
+      headers: { Cookie: await guestCookieHeader(guestId) },
+    });
+
+    expect(res.status).toBe(302);
+    expect(mockGetAuthSessionFromCode).not.toHaveBeenCalled();
+    expect(mockAdoptGuest).not.toHaveBeenCalled();
+    expect(sessionCookieOf(res)).toBeUndefined();
   });
 
   it("still signs in when the move fails", async () => {
@@ -226,8 +284,10 @@ describe("GET /auth/callback", () => {
 
     const res = await (
       await createApp()
-    ).request("http://localhost/auth/callback?code=test", {
-      headers: { Cookie: await guestCookieHeader(guestId) },
+    ).request(callbackUrl(), {
+      headers: {
+        Cookie: `${await guestCookieHeader(guestId)}; ${signInCookieHeader()}`,
+      },
     });
 
     expect(res.status).toBe(302);

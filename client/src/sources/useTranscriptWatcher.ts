@@ -71,6 +71,7 @@ export function useTranscriptWatcher(
           status: "ready",
           name: job.fileName,
           charCount: job.transcript?.length ?? null,
+          durationSeconds: job.durationSeconds,
         });
       } else {
         patchBySourceUploadId(job.audioUploadId, {

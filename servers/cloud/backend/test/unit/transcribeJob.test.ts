@@ -22,7 +22,7 @@ vi.mock("../../src/data", () => ({
   transcripts: { saveCompletedTranscript: mocks.saveCompletedTranscript },
 }));
 
-vi.mock("../../src/ai/ai_transcribe_client/ai_transcribe_client", () => ({
+vi.mock("../../src/ai/transcription", () => ({
   transcribe: mocks.transcribeAI,
   model: async () => "nova-3-general",
 }));
@@ -37,7 +37,7 @@ vi.mock("../../src/sse/hub", () => ({
 
 import { handleTranscribeJob } from "../../src/transcription/transcribeJob";
 import * as jobCancellation from "@parley/server-kit/transcription/jobCancellation";
-import { DeadLetterError } from "../../src/message-queue/messageQueue";
+import { DeadLetterError } from "../../src/message-queue";
 
 const audioInput = { audioUploadId } as const;
 const firstAttempt = { attempt: 1, lastAttempt: false, redelivered: false };
@@ -109,7 +109,6 @@ describe("handleTranscribeJob", () => {
 
   describe("storing a transcript", () => {
     const transcribed = [{ start: 0, end: 2, text: "the audio, transcribed" }];
-    const captions = [{ start: 0, end: 2, text: "the captions" }];
 
     beforeEach(() => {
       mocks.transcribeAI.mockResolvedValue({
@@ -119,35 +118,7 @@ describe("handleTranscribeJob", () => {
       mocks.saveCompletedTranscript.mockResolvedValue(true);
     });
 
-    it("stores the captions the message carries, without transcribing audio", async () => {
-      await handleTranscribeJob(
-        { audioUploadId, segments: captions, language: "ar" },
-        firstAttempt,
-      );
-
-      expect(mocks.signUrl).not.toHaveBeenCalled();
-      expect(mocks.transcribeAI).not.toHaveBeenCalled();
-      expect(mocks.saveCompletedTranscript).toHaveBeenCalledWith(
-        audioUploadId,
-        { segments: captions, language: "ar", fromCaptions: true },
-        claimToken,
-      );
-    });
-
-    it("stores captions from a message without a language as in none", async () => {
-      await handleTranscribeJob(
-        { audioUploadId, segments: captions },
-        firstAttempt,
-      );
-
-      expect(mocks.saveCompletedTranscript).toHaveBeenCalledWith(
-        audioUploadId,
-        { segments: captions, language: null, fromCaptions: true },
-        claimToken,
-      );
-    });
-
-    it("transcribes the audio when the message carries no captions", async () => {
+    it("stores the audio, transcribed", async () => {
       await handleTranscribeJob(audioInput, firstAttempt);
 
       expect(mocks.signUrl).toHaveBeenCalledWith("user_01", {
@@ -163,6 +134,8 @@ describe("handleTranscribeJob", () => {
         audioUploadId,
         { segments: transcribed, language: "de", fromCaptions: false },
         claimToken,
+        // A file keeps the name it came with.
+        undefined,
       );
     });
 

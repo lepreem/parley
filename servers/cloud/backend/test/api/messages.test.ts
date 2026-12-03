@@ -20,6 +20,7 @@ const {
   mockOffersModelTo,
   mockClaimAttachments,
   mockUnclaimAttachments,
+  mockFindConversationInstructions,
 } = vi.hoisted(() => ({
   mockFindOwnedConversation: vi.fn(),
   mockClaimConversationTurn: vi.fn(),
@@ -40,6 +41,12 @@ const {
   mockOffersModelTo: vi.fn(),
   mockClaimAttachments: vi.fn(),
   mockUnclaimAttachments: vi.fn(),
+  mockFindConversationInstructions: vi.fn(),
+}));
+
+vi.mock("../../src/data/projects.data", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/data/projects.data")>()),
+  findConversationInstructions: mockFindConversationInstructions,
 }));
 
 vi.mock("../../src/data/attachments.data", async (importActual) => {
@@ -123,11 +130,8 @@ vi.mock("../../src/storage/sign", () => ({
 
 // buildUserTurn is the real one: what the model is handed for an image turn is
 // exactly what these tests are checking.
-vi.mock("../../src/ai/ai_chat_client/ai_chat_client", async (importActual) => {
-  const actual =
-    await importActual<
-      typeof import("../../src/ai/ai_chat_client/ai_chat_client")
-    >();
+vi.mock("../../src/ai/chat", async (importActual) => {
+  const actual = await importActual<typeof import("../../src/ai/chat")>();
   return {
     ...actual,
     findModel: mockFindChatModel,
@@ -138,24 +142,24 @@ vi.mock("../../src/ai/ai_chat_client/ai_chat_client", async (importActual) => {
 });
 
 // The real timing, watched: these tests check which steps get timed together.
-vi.mock("../../src/metrics/preparationMetrics", async (importActual) => {
+vi.mock("../../src/metrics/turnMetrics", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../src/metrics/preparationMetrics")>();
-  return { ...actual, measurePreparation: vi.fn(actual.measurePreparation) };
+    await importActual<typeof import("../../src/metrics/turnMetrics")>();
+  return { ...actual, measureStep: vi.fn(actual.measureStep) };
 });
 
 import { createApp } from "../../src/app";
 import { eventHub } from "../../src/sse/hub";
 import { resetHistoryTextCache } from "../../src/memory/historyText";
 import { resetRateLimits } from "../../src/memory/rateLimitCounts";
-import { measurePreparation } from "../../src/metrics/preparationMetrics";
+import { measureStep } from "../../src/metrics/turnMetrics";
 import {
   completionTokenCeiling,
   MAX_CONTEXT_CHARS,
   MAX_HISTORY_MESSAGES,
-} from "../../src/chat/contextWindow";
+} from "../../src/chat/plan";
 import { MAX_TRANSCRIPTS } from "../../src/schema/messages.schema";
-import { NoRoomToReply } from "../../src/ai/ai_chat_client/ai_chat_client";
+import { NoRoomToReply, type FunctionTools } from "../../src/ai/chat";
 import {
   authedHeaders,
   guestCookieHeader,
@@ -163,6 +167,12 @@ import {
 } from "../helpers/session";
 import { type HistoryCandidate } from "../../src/data/messages.data";
 import type { ReplyStreamEvents } from "@parley/contract";
+
+const audioLabel = {
+  name: "talk.mp3",
+  source: "audio" as const,
+  youtubeVideoId: null,
+};
 
 const conversationId = "550e8400-e29b-41d4-a716-446655440000";
 const messageId = "650e8400-e29b-41d4-a716-446655440111";
@@ -238,6 +248,7 @@ function createMessageHistory(
     createdAt: new Date(createdAt),
     content: "",
     transcripts: [],
+    pages: [],
     images: imageUrls.map((url) => ({
       imageUploadId: url,
       signedUrl: url,
@@ -287,6 +298,7 @@ beforeEach(() => {
   mockClaimAttachments.mockResolvedValue(true);
   mockUnclaimAttachments.mockResolvedValue(undefined);
   mockFindContextHistory.mockResolvedValue([]);
+  mockFindConversationInstructions.mockResolvedValue("");
   mockResolveImages.mockResolvedValue([]);
   mockResolveMessageImages.mockResolvedValue(new Map());
   mockResolveImageAttachmentUrls.mockImplementation(
@@ -489,7 +501,7 @@ describe("a guest's turn", () => {
       await res.text();
       expect(res.status).toBe(200);
     }
-    expect(mockOffersModelTo).toHaveBeenCalledWith("signedIn", modelId);
+    expect(mockOffersModelTo).toHaveBeenCalledWith("free", modelId);
   });
 });
 
@@ -661,7 +673,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     const audioUploadId = "950e8400-e29b-41d4-a716-446655440444";
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "Transcript"]]),
+      new Map([[audioUploadId, { content: "Transcript", label: audioLabel }]]),
     );
     let finishGeneration!: (content: string) => void;
     mockChatAI.mockImplementationOnce(
@@ -737,6 +749,97 @@ describe("POST /conversations/:conversationId/messages", () => {
         expect.objectContaining({ sources }),
       );
       expect(body).toContain(`"sources":${JSON.stringify(sources)}`);
+    });
+
+    it("keeps the text of pages it read for later turns, and never sends it to the browser", async () => {
+      canSearch(true);
+      mockChatAI.mockImplementationOnce(
+        async (
+          _model: string,
+          _turns: unknown,
+          opts: {
+            onSource: (url: unknown, title: unknown, content?: unknown) => void;
+            onUnreadPage: (url: unknown, error: unknown) => void;
+            onActivity: (activity: string) => void;
+          },
+        ) => {
+          opts.onActivity("reading");
+          opts.onSource("https://a.example/page", "A page", "What it says");
+          opts.onActivity("reading");
+          opts.onUnreadPage("https://www.reddit.com/r/x", "Blocked");
+          return "Answer";
+        },
+      );
+
+      const res = await postMessage({
+        messageContent: "Hi",
+        chosenModelId: modelId,
+        webSearch: true,
+      });
+      const body = await res.text();
+
+      expect(mockPersistAndUnclaimChatTurn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sources: [
+            {
+              url: "https://a.example/page",
+              title: "A page",
+              content: "What it says",
+            },
+            {
+              url: "https://www.reddit.com/r/x",
+              title: "www.reddit.com",
+              unread: true,
+            },
+          ],
+        }),
+      );
+      expect(doneOf(body).sources).toEqual([
+        { url: "https://a.example/page", title: "A page" },
+        {
+          url: "https://www.reddit.com/r/x",
+          title: "www.reddit.com",
+          unread: true,
+        },
+      ]);
+      expect(body).not.toContain("What it says");
+      expect(body.match(/event: activity/g)).toHaveLength(2);
+    });
+
+    it("sends the pages a past reply read with the message it answered", async () => {
+      const page = {
+        url: "https://a.example/page",
+        title: "A page",
+        content: "What it says",
+      };
+      mockFindContextHistory.mockResolvedValueOnce([
+        createMessageHistory({
+          id: assistantRow.id,
+          role: "assistant",
+          content: "It says this",
+          pages: [page],
+        }),
+        createMessageHistory({ id: userRow.id, content: "Read this page" }),
+      ]);
+      mockChatAI.mockResolvedValueOnce("Answer");
+
+      const res = await postMessage({
+        messageContent: "And then?",
+        chosenModelId: modelId,
+      });
+      const { stats } = doneOf(await res.text());
+
+      const [, turns] = mockChatAI.mock.calls[0];
+      expect(turns).toHaveLength(3);
+      expect(turns[0].content).toMatch(
+        /^Read this page\n\n<pages_read>\n.*\n<page url="https:\/\/a\.example\/page" title="A page">\nWhat it says\n<\/page>\n<\/pages_read>$/,
+      );
+      expect(turns[1]).toEqual({ role: "assistant", content: "It says this" });
+      expect(stats?.context).toMatchObject({
+        pages: 1,
+        pageChars: turns[0].content.length - "Read this page".length,
+        historyChars: "Read this page".length + "It says this".length,
+      });
     });
 
     it("doesn't offer search unless asked", async () => {
@@ -1346,7 +1449,7 @@ describe("POST /conversations/:conversationId/messages", () => {
       }),
     );
     expect(mockGenerateTitle).toHaveBeenCalledWith("conversation", "Hi there", {
-      tier: "signedIn",
+      tier: "free",
     });
   });
 
@@ -1374,7 +1477,10 @@ describe("POST /conversations/:conversationId/messages", () => {
       "claimAttachments",
       "claimConversationTurn",
       "findContextHistory",
+      "findInstructions",
+      "findModel",
       "findTranscripts",
+      "offersModelTo",
       "persistAndUnclaimChatTurn",
       "resolveImages",
     ]);
@@ -1393,6 +1499,8 @@ describe("POST /conversations/:conversationId/messages", () => {
       historyMessages: 0,
       historyChars: 0,
       newTurnChars: "Hi there".length,
+      pages: 0,
+      pageChars: 0,
       maxChars: MAX_CONTEXT_CHARS,
       maxHistoryMessages: MAX_HISTORY_MESSAGES,
     });
@@ -1442,25 +1550,28 @@ describe("POST /conversations/:conversationId/messages", () => {
     await response.text();
 
     const timed = vi
-      .mocked(measurePreparation)
+      .mocked(measureStep)
       .mock.calls.map(([operation, promiseAllId]) => ({
         operation,
         promiseAllId,
       }));
-    const preparationId = timed.find(
+    const readBatchId = timed.find(
       ({ operation }) => operation === "claimConversationTurn",
     )?.promiseAllId;
-    expect(preparationId).toEqual(expect.any(String));
+    expect(readBatchId).toEqual(expect.any(String));
     expect(
       timed
-        .filter(({ promiseAllId }) => promiseAllId === preparationId)
+        .filter(({ promiseAllId }) => promiseAllId === readBatchId)
         .map(({ operation }) => operation)
         .sort(),
     ).toEqual([
       "claimAttachments",
       "claimConversationTurn",
       "findContextHistory",
+      "findInstructions",
+      "findModel",
       "findTranscripts",
+      "offersModelTo",
       "resolveImages",
     ]);
     expect(timed).toContainEqual({
@@ -1557,13 +1668,108 @@ describe("POST /conversations/:conversationId/messages", () => {
     );
   });
 
+  it("answers a chat in a project with the project's instructions", async () => {
+    mockFindConversationInstructions.mockResolvedValueOnce("Answer in French.");
+    mockChatAI.mockResolvedValueOnce("Bonjour");
+
+    const res = await postMessage({
+      messageContent: "Hi there",
+      chosenModelId: modelId,
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+
+    expect(mockFindConversationInstructions).toHaveBeenCalledWith(
+      userId,
+      conversationId,
+    );
+    expect(mockChatAI).toHaveBeenCalledWith(
+      modelId,
+      [{ role: "user", content: "Hi there" }],
+      expect.objectContaining({ instructions: "Answer in French." }),
+    );
+  });
+
+  describe("acting in the app", () => {
+    const takesTools = (searchesWeb: boolean) =>
+      mockFindChatModel.mockResolvedValue({
+        id: modelId,
+        contextTokens: null,
+        acceptsImages: true,
+        searchesWeb,
+      });
+
+    it("offers the model Parley's tools, and tells the client as it uses one", async () => {
+      takesTools(true);
+      mockFindConversationInstructions.mockResolvedValueOnce(
+        "Answer in French.",
+      );
+      mockChatAI.mockImplementationOnce(
+        async (
+          _model: string,
+          _turns: unknown,
+          opts: { tools: FunctionTools },
+        ) => {
+          expect(opts.tools.definitions.map((d) => d.name)).toContain(
+            "rename_chat",
+          );
+          // An empty title is turned away by the route's own validator,
+          // after requireAuth has let the call through as the user.
+          const output = await opts.tools.run(
+            "rename_chat",
+            JSON.stringify({ conversationId, conversationTitle: "" }),
+          );
+          expect(JSON.parse(output)).toMatchObject({ status: 400 });
+          return "Renamed it.";
+        },
+      );
+
+      const res = await postMessage({
+        messageContent: "Call this chat Trips",
+        chosenModelId: modelId,
+      });
+      const body = await res.text();
+
+      expect(body).toContain('event: toolCall\ndata: {"name":"rename_chat"}');
+      expect(mockChatAI).toHaveBeenCalledWith(
+        modelId,
+        expect.anything(),
+        expect.objectContaining({
+          instructions: "Answer in French.",
+          tools: expect.objectContaining({
+            instructions: expect.stringContaining(conversationId),
+          }),
+        }),
+      );
+    });
+
+    it("offers no tools to a model that takes none", async () => {
+      takesTools(false);
+      mockChatAI.mockResolvedValueOnce("Hi");
+
+      const res = await postMessage({
+        messageContent: "Hi",
+        chosenModelId: modelId,
+      });
+      await res.text();
+
+      expect(mockChatAI).toHaveBeenCalledWith(
+        modelId,
+        expect.anything(),
+        expect.objectContaining({ tools: undefined, instructions: "" }),
+      );
+    });
+  });
+
   it("leaves out of the next history read the text this one read and saved", async () => {
     const olderId = "650e8400-e29b-41d4-a716-446655440000";
     mockFindContextHistory.mockResolvedValueOnce([
       createMessageHistory({
         id: olderId,
         content: "Earlier",
-        transcripts: [{ audioUploadId: "audio-history", content: "T" }],
+        transcripts: [
+          { audioUploadId: "audio-history", content: "T", label: audioLabel },
+        ],
       }),
     ]);
     mockChatAI.mockResolvedValueOnce("Hello world");
@@ -1593,7 +1799,9 @@ describe("POST /conversations/:conversationId/messages", () => {
       createMessageHistory({
         id: assistantRow.id,
         content: "Newer",
-        transcripts: [{ audioUploadId: "audio-history", content: "T" }],
+        transcripts: [
+          { audioUploadId: "audio-history", content: "T", label: audioLabel },
+        ],
       }),
     ]);
     mockChatAI.mockResolvedValueOnce("Hello world");
@@ -1720,11 +1928,21 @@ describe("POST /conversations/:conversationId/messages", () => {
     const firstTranscript = "the interview transcript";
     const secondTranscript = "the product demonstration transcript";
 
-    it("sends multiple transcripts in order and records their links", async () => {
+    it("sends multiple transcripts in order, each named, and records their links", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
         new Map([
-          [firstAudioUploadId, firstTranscript],
-          [secondAudioUploadId, secondTranscript],
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+          [
+            secondAudioUploadId,
+            {
+              content: secondTranscript,
+              label: {
+                name: "Product Demo Walkthrough",
+                source: "youtube",
+                youtubeVideoId: "jNQXAC9IVRw",
+              },
+            },
+          ],
         ]),
       );
       mockChatAI.mockResolvedValueOnce("Hello world");
@@ -1742,7 +1960,11 @@ describe("POST /conversations/:conversationId/messages", () => {
         [
           {
             role: "user",
-            content: `${firstTranscript}\n\n${secondTranscript}\n\nCompare these`,
+            content: [
+              `<transcript name="talk.mp3" source="audio file">\n${firstTranscript}\n</transcript>`,
+              `<transcript name="Product Demo Walkthrough" source="YouTube video https://www.youtube.com/watch?v=jNQXAC9IVRw">\n${secondTranscript}\n</transcript>`,
+              "Compare these",
+            ].join("\n\n"),
           },
         ],
         expect.objectContaining({ onDelta: expect.any(Function) }),
@@ -1768,8 +1990,16 @@ describe("POST /conversations/:conversationId/messages", () => {
           role: "user",
           content: "Compare these",
           transcripts: [
-            { audioUploadId: "audio-first", content: firstTranscript },
-            { audioUploadId: "audio-second", content: secondTranscript },
+            {
+              audioUploadId: "audio-first",
+              content: firstTranscript,
+              label: audioLabel,
+            },
+            {
+              audioUploadId: "audio-second",
+              content: secondTranscript,
+              label: audioLabel,
+            },
           ],
         }),
       ]);
@@ -1831,7 +2061,9 @@ describe("POST /conversations/:conversationId/messages", () => {
 
     it("counts a repeated transcript once", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, firstTranscript]]),
+        new Map([
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+        ]),
       );
 
       const response = await postMessage({
@@ -1845,7 +2077,9 @@ describe("POST /conversations/:conversationId/messages", () => {
 
     it("returns 404 when any requested transcript is unavailable", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, firstTranscript]]),
+        new Map([
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+        ]),
       );
 
       const response = await postMessage({
@@ -1866,7 +2100,12 @@ describe("POST /conversations/:conversationId/messages", () => {
     it("refuses combined transcript content past the context budget", async () => {
       const oversizedTranscript = "x".repeat(MAX_CONTEXT_CHARS);
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, oversizedTranscript]]),
+        new Map([
+          [
+            firstAudioUploadId,
+            { content: oversizedTranscript, label: audioLabel },
+          ],
+        ]),
       );
 
       const response = await postMessage({
@@ -1888,7 +2127,9 @@ describe("POST /conversations/:conversationId/messages", () => {
       const long = "x".repeat(Math.floor(MAX_CONTEXT_CHARS / 3));
       const transcript = "y".repeat(MAX_CONTEXT_CHARS / 2);
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, transcript]]),
+        new Map([
+          [firstAudioUploadId, { content: transcript, label: audioLabel }],
+        ]),
       );
       mockFindContextHistory.mockResolvedValueOnce([
         createMessageHistory({ role: "user", content: `newest ${long}` }),
@@ -1995,7 +2236,12 @@ describe("POST /conversations/:conversationId/messages", () => {
     const audioUploadId = "950e8400-e29b-41d4-a716-446655440444";
     mockResolveImages.mockResolvedValueOnce([]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "x".repeat(MAX_CONTEXT_CHARS + 1)]]),
+      new Map([
+        [
+          audioUploadId,
+          { content: "x".repeat(MAX_CONTEXT_CHARS + 1), label: audioLabel },
+        ],
+      ]),
     );
 
     const res = await postMessage({
@@ -2093,6 +2339,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
   };
 
   it("validates, rewinds under its own claim, and streams a new turn", async () => {
+    const editedTurnText = `<transcript name="talk.mp3" source="audio file">\nEdited transcript\n</transcript>\n\nUpdated question`;
     mockFindContextHistory.mockResolvedValueOnce([
       createMessageHistory({
         id: assistantRow.id,
@@ -2107,7 +2354,9 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
     ]);
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "Edited transcript"]]),
+      new Map([
+        [audioUploadId, { content: "Edited transcript", label: audioLabel }],
+      ]),
     );
     mockDeleteOwnedMessage.mockResolvedValueOnce({
       status: "deleted",
@@ -2146,7 +2395,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
     );
     expect(stats?.context).toMatchObject({
       historyMessages: 2,
-      newTurnChars: "Edited transcript\n\nUpdated question".length,
+      newTurnChars: editedTurnText.length,
     });
 
     // The history stops before the edited message.
@@ -2169,7 +2418,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
       userId,
       conversationId,
       messageId,
-      { claimToken, onlyRole: "user" },
+      { claimToken },
     );
     expect(mockDeleteObjects).toHaveBeenCalledWith(userId, [
       { kind: "image", uploadId: "old-image" },
@@ -2184,7 +2433,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
           content: [
             {
               type: "input_text",
-              text: "Edited transcript\n\nUpdated question",
+              text: editedTurnText,
             },
             {
               type: "input_image",
@@ -2351,7 +2600,12 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
 
   it("does not rewind when the edited turn exceeds the context budget", async () => {
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "x".repeat(MAX_CONTEXT_CHARS)]]),
+      new Map([
+        [
+          audioUploadId,
+          { content: "x".repeat(MAX_CONTEXT_CHARS), label: audioLabel },
+        ],
+      ]),
     );
 
     const response = await patchMessage({
@@ -2496,100 +2750,5 @@ describe("stopping a reply", () => {
     });
 
     await (await sendTurn()).text();
-  });
-});
-
-describe("DELETE /conversations/:conversationId/messages/:messageId", () => {
-  it("deletes the message", async () => {
-    mockDeleteOwnedMessage.mockResolvedValueOnce({
-      status: "deleted",
-      ids: [messageId],
-      imageUploadIds: [],
-      lastMessageId: null,
-    });
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ message: "Message deleted" });
-  });
-
-  it("removes the message's images from the bucket", async () => {
-    mockDeleteOwnedMessage.mockResolvedValueOnce({
-      status: "deleted",
-      ids: [messageId, assistantRow.id],
-      imageUploadIds: [imageUploadId, "another-upload"],
-      lastMessageId: null,
-    });
-
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockDeleteObjects).toHaveBeenCalledWith(userId, [
-      { kind: "image", uploadId: imageUploadId },
-      { kind: "image", uploadId: "another-upload" },
-    ]);
-  });
-
-  it("returns 404 when the message does not exist for the user", async () => {
-    mockDeleteOwnedMessage.mockResolvedValueOnce(null);
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-    expect(res.status).toBe(404);
-  });
-
-  it("returns 409 without deleting files while a response is active", async () => {
-    mockDeleteOwnedMessage.mockResolvedValueOnce({ status: "active" });
-
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({
-      message: "A response is already in progress",
-    });
-    expect(mockDeleteObjects).not.toHaveBeenCalled();
-  });
-
-  it("rejects a non-uuid message id with 400", async () => {
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/not-a-uuid`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-    expect(res.status).toBe(400);
-    expect(mockDeleteOwnedMessage).not.toHaveBeenCalled();
   });
 });

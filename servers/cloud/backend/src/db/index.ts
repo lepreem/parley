@@ -2,10 +2,11 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { sql as drizzleSql } from "drizzle-orm";
 import postgres from "postgres";
 import { getEnv } from "../env";
-import { DATABASE_POOL } from "./pool";
+import { databasePool } from "./pool";
 import * as schema from "./schema";
 
 const databaseUrl = getEnv().DATABASE_URL;
+const pool = databasePool(getEnv().API_INSTANCES);
 
 // Supabase's transaction pooler (:6543) can run each query on a different
 // server connection, so a statement prepared on one may be missing on the next.
@@ -19,7 +20,7 @@ if (new URL(databaseUrl).port === TRANSACTION_POOLER_PORT) {
 
 const client = postgres(databaseUrl, {
   fetch_types: false,
-  max: DATABASE_POOL.size,
+  max: pool.size,
 });
 
 // drizzle calls client.unsafe(query, params) without options, and postgres.js
@@ -50,7 +51,7 @@ export type Executor =
  */
 export async function pingDb(): Promise<void> {
   await Promise.all(
-    Array.from({ length: DATABASE_POOL.connectionsToWarm }, () =>
+    Array.from({ length: pool.connectionsToWarm }, () =>
       db.execute(drizzleSql`select 1`),
     ),
   );

@@ -5,7 +5,7 @@ const {
   mockFindAudioJob,
   mockFindUserJobsPage,
   mockDeleteAudioJob,
-  mockFindTranscripts,
+  mockFindJobTranscript,
   mockDeleteObjects,
   mockFindLedgerEntry,
   mockSignUrlIfStored,
@@ -17,7 +17,7 @@ const {
   mockFindAudioJob: vi.fn(),
   mockFindUserJobsPage: vi.fn(),
   mockDeleteAudioJob: vi.fn(),
-  mockFindTranscripts: vi.fn(),
+  mockFindJobTranscript: vi.fn(),
   mockDeleteObjects: vi.fn(),
 }));
 
@@ -42,7 +42,7 @@ vi.mock("../../src/data/transcripts.data", async (importActual) => {
     await importActual<typeof import("../../src/data/transcripts.data")>();
   return {
     ...actual,
-    findTranscripts: mockFindTranscripts,
+    findJobTranscript: mockFindJobTranscript,
   };
 });
 
@@ -50,21 +50,22 @@ vi.mock("../../src/data/storageLedger.data", () => ({
   findLedgerEntry: mockFindLedgerEntry,
 }));
 
-vi.mock("../../src/ai/ai_transcribe_client/ai_transcribe_client", () => ({
+vi.mock("../../src/ai/transcription", () => ({
   getTranscribeModelData: vi.fn(),
   model: async () => "nova-3-general",
 }));
 
-vi.mock("../../src/message-queue/messageQueue", () => {
+vi.mock("../../src/message-queue/rabbitmq", () => {
   const queues = {
     TRANSCRIBE_AUDIO: "transcribe_audio",
-    YT_FETCH_CAPTIONS: "yt_fetch_captions",
+    YT_FETCH_CAPTIONS: "yt_fetch_captions_single_consumer",
   } as const;
 
   return {
     QUEUES: queues,
     queues,
     publish: mockPublish,
+    broadcast: vi.fn(async () => {}),
   };
 });
 
@@ -97,7 +98,7 @@ const audioJob = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockFindAudioJob.mockResolvedValue(audioJob);
-  mockFindTranscripts.mockResolvedValue(new Map());
+  mockFindJobTranscript.mockResolvedValue(null);
   mockDeleteAudioJob.mockResolvedValue(true);
   mockDeleteObjects.mockResolvedValue(undefined);
   mockFindLedgerEntry.mockResolvedValue({
@@ -137,6 +138,7 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
       source: "audio",
       status: "processing",
       transcript: null,
+      durationSeconds: null,
       error: null,
       youtubeVideoId: null,
     });
@@ -144,9 +146,10 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
 
   it("returns the transcript once the job has completed", async () => {
     mockFindAudioJob.mockResolvedValueOnce(audioJob);
-    mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "the full transcript text"]]),
-    );
+    mockFindJobTranscript.mockResolvedValueOnce({
+      content: "the full transcript text",
+      durationSeconds: 19.5,
+    });
 
     const res = await (
       await createApp()
@@ -160,19 +163,22 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
       source: "audio",
       status: "completed",
       transcript: "the full transcript text",
+      durationSeconds: 19.5,
       error: null,
       youtubeVideoId: null,
     });
-    expect(mockFindTranscripts).toHaveBeenCalledWith("user_01OWNER", [
+    expect(mockFindJobTranscript).toHaveBeenCalledWith(
+      "user_01OWNER",
       audioUploadId,
-    ]);
+    );
   });
 
   it("revalidates an unchanged completed transcript with an ETag", async () => {
     mockFindAudioJob.mockResolvedValue(audioJob);
-    mockFindTranscripts.mockResolvedValue(
-      new Map([[audioUploadId, "the full transcript text"]]),
-    );
+    mockFindJobTranscript.mockResolvedValue({
+      content: "the full transcript text",
+      durationSeconds: 19.5,
+    });
     const app = await createApp();
     const cookie = await sessionCookieHeader("user_01OWNER");
     const url = `http://localhost/jobs/transcribe/${audioUploadId}`;
@@ -197,7 +203,7 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
 
   it("reports no transcript while the job hasn't produced one", async () => {
     mockFindAudioJob.mockResolvedValueOnce({ ...audioJob, status: "queued" });
-    mockFindTranscripts.mockResolvedValueOnce(new Map());
+    mockFindJobTranscript.mockResolvedValueOnce(null);
 
     const res = await (
       await createApp()
@@ -210,7 +216,7 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
 
   it("degrades to a null transcript when the transcript read fails", async () => {
     mockFindAudioJob.mockResolvedValueOnce(audioJob);
-    mockFindTranscripts.mockRejectedValueOnce(new Error("db exploded"));
+    mockFindJobTranscript.mockRejectedValueOnce(new Error("db exploded"));
 
     const res = await (
       await createApp()
@@ -224,6 +230,7 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
       source: "audio",
       status: "completed",
       transcript: null,
+      durationSeconds: null,
       error: null,
       youtubeVideoId: null,
     });

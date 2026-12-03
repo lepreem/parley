@@ -61,7 +61,7 @@ export async function createApp() {
   app.route("/conversations", conversationsRouter);
   app.route("/speech", speechRouter);
 
-  // The built client, on the API's own origin. Under `npm run dev` it isn't
+  // The built client, on the API's own origin. Under `bun run dev` it isn't
   // built and Vite serves it instead, proxying the API's paths here.
   const clientDir = path.resolve(env.CLIENT_DIR);
   const indexPath = path.join(clientDir, "index.html");

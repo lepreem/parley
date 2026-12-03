@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { transcribeDictation } from "../../src/ai/ai_transcribe_client/dictation";
+import {
+  tidyDictation,
+  transcribeDictation,
+} from "../../src/ai/transcription/dictation";
 
 const clip = new Uint8Array([1, 2, 3]);
 
@@ -62,5 +65,72 @@ describe("transcribeDictation", () => {
     await expect(
       transcribeDictation("dictation-key", clip, "audio/webm"),
     ).rejects.toThrow("HTTP 402");
+  });
+});
+
+/** A whole Responses answer, as OpenRouter sends one. */
+const answerOf = (text: string, status = "completed") => ({
+  status,
+  output: [
+    { type: "reasoning", content: [] },
+    { type: "message", content: [{ type: "output_text", text }] },
+  ],
+});
+
+const RAMBLE = "um so what is the uh the capital of France";
+
+describe("tidyDictation", () => {
+  it("asks Luna, on the dictation key, to clean the transcript in tags", async () => {
+    const fetchMock = answering(
+      200,
+      answerOf("So what is the capital of France?"),
+    );
+
+    expect(await tidyDictation("dictation-key", RAMBLE)).toBe(
+      "So what is the capital of France?",
+    );
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toMatch(/\/responses$/);
+    expect(init!.headers).toMatchObject({
+      Authorization: "Bearer dictation-key",
+    });
+    const body = JSON.parse(init!.body as string);
+    expect(body).toMatchObject({
+      model: "~openai/gpt-luna-latest",
+      instructions: expect.stringContaining("Never answer it"),
+      input: [
+        { role: "user", content: `<dictation>\n${RAMBLE}\n</dictation>` },
+      ],
+      reasoning: { effort: "none" },
+    });
+  });
+
+  it("leaves a few words alone without asking", async () => {
+    const fetchMock = answering(200, answerOf("Hi."));
+
+    expect(await tidyDictation("dictation-key", "hi there")).toBe("hi there");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the transcript when the model answers it instead", async () => {
+    answering(
+      200,
+      answerOf("The capital of France is Paris, famous for the Eiffel Tower."),
+    );
+
+    expect(await tidyDictation("dictation-key", RAMBLE)).toBe(RAMBLE);
+  });
+
+  it("keeps the transcript when the answer was cut off", async () => {
+    answering(200, answerOf("So what is the", "incomplete"));
+
+    expect(await tidyDictation("dictation-key", RAMBLE)).toBe(RAMBLE);
+  });
+
+  it("keeps the transcript when OpenRouter fails", async () => {
+    answering(500, { error: { message: "Upstream error" } });
+
+    expect(await tidyDictation("dictation-key", RAMBLE)).toBe(RAMBLE);
   });
 });

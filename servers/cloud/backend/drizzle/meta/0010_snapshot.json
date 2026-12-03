@@ -1,5 +1,5 @@
 {
-  "id": "a8e34073-0aa5-4e51-b516-96259c619eaa",
+  "id": "1fe77183-2941-42c9-b99d-632feff19034",
   "prevId": "f84b39c1-34e8-4f98-a715-626356a24e5a",
   "version": "7",
   "dialect": "postgresql",
@@ -400,13 +400,6 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "reasoning": {
-          "name": "reasoning",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -424,12 +417,6 @@
         "conversation_id": {
           "name": "conversation_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
           "primaryKey": false,
           "notNull": true
         }
@@ -475,15 +462,6 @@
           "tableFrom": "chat_messages",
           "tableTo": "conversations",
           "columnsFrom": ["conversation_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "chat_messages_user_id_users_id_fk": {
-          "name": "chat_messages_user_id_users_id_fk",
-          "tableFrom": "chat_messages",
-          "tableTo": "users",
-          "columnsFrom": ["user_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"

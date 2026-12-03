@@ -4,6 +4,7 @@ import { Icon } from "../ui/Icon";
 import { useShell } from "../app/shellContext";
 import { TurnSources } from "./TurnSources";
 import type { TurnImage } from "./types";
+import { buttonClass } from "../ui/buttonClass";
 
 /**
  * Rewriting a sent message in place. Saving replaces it and every turn after
@@ -69,7 +70,7 @@ function TurnEditor({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-md px-2.5 py-1 text-xs text-muted transition-colors hover:text-ink"
+          className={buttonClass("quiet", "sm")}
         >
           Cancel
         </button>
@@ -77,7 +78,7 @@ function TurnEditor({
           type="button"
           onClick={() => onSave(content)}
           disabled={!saveable}
-          className="rounded-md bg-signal px-2.5 py-1 text-xs text-white transition-colors hover:bg-signal-strong disabled:bg-line disabled:text-faint"
+          className={buttonClass("primary", "sm")}
         >
           Send
         </button>
@@ -174,6 +175,35 @@ export function UserTurn({
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * A message Parley wrote in the user's place: the result of a tool the model
+ * left working in the background, which the reply after it answers. It reads
+ * as a note in the chat rather than as something the user said, and can't be
+ * edited.
+ */
+export function ToolResultTurn({
+  toolName,
+  content,
+  transcripts,
+}: {
+  toolName: string;
+  content: string;
+  transcripts: MessageTranscript[];
+}) {
+  // The bracketed opening is for the model, saying the message isn't the
+  // user's; the note says that by how it looks.
+  const result = content.replace(/^\[[^\]]*\]\s*/, "");
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-sm text-faint">
+        <span className="font-mono text-xs">{toolName}</span> finished
+        {result ? `: ${result}` : ""}
+      </p>
+      <TurnSources transcripts={transcripts} />
     </div>
   );
 }

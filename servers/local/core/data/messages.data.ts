@@ -1,7 +1,12 @@
 import type { MessageSource } from "@parley/contract";
 import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import {
+  TRANSCRIPT_BLOCK_FIXED_CHARS,
+  type TranscriptLabel,
+} from "@parley/server-kit/transcription/promptBlock";
+import {
   Attachments,
+  AudioTranscriptionJobs,
   ChatMessageAttachmentLinks,
   ChatMessages,
   Conversations,
@@ -83,7 +88,7 @@ export type CreateMessageHistory = {
   role: MessageRow["role"];
   content: string;
   createdAt: Date;
-  transcriptContents: string[];
+  transcripts: { content: string; label: TranscriptLabel }[];
   images: HistoryImage[];
   contextCharCount: number;
 };
@@ -101,6 +106,9 @@ type CreateMessageHistoryRow = {
   attachmentMimeType: string | null;
   transcriptContent: string | null;
   transcriptCharCount: number | null;
+  fileName: string | null;
+  transcriptSource: TranscriptLabel["source"] | null;
+  youtubeVideoId: string | null;
 };
 
 /** Fully resolved admitted history for POST message creation, newest first. */
@@ -108,7 +116,6 @@ export async function findCreateMessageHistory(input: {
   conversationId: string;
   newMessageContentCharCount: number;
   newTranscriptUploadIds: readonly string[];
-  transcriptSeparatorCharCount: number;
   maximumContextCharCount: number;
   maximumMessageCount: number;
   maximumImageCount: number;
@@ -148,7 +155,8 @@ export async function findCreateMessageHistory(input: {
           + coalesce(
               sum(
                 ${TranscriptContents.charCount}
-                + ${input.transcriptSeparatorCharCount}
+                + ${TRANSCRIPT_BLOCK_FIXED_CHARS}
+                + length(${Attachments.fileName})
               ),
               0
             )
@@ -200,7 +208,10 @@ export async function findCreateMessageHistory(input: {
       ${Attachments.kind} as "attachmentKind",
       ${Attachments.mimeType} as "attachmentMimeType",
       ${TranscriptContents.content} as "transcriptContent",
-      ${TranscriptContents.charCount} as "transcriptCharCount"
+      ${TranscriptContents.charCount} as "transcriptCharCount",
+      ${Attachments.fileName} as "fileName",
+      ${AudioTranscriptionJobs.source} as "transcriptSource",
+      ${AudioTranscriptionJobs.youtubeVideoId} as "youtubeVideoId"
     from current_turn
     left join recent_messages on true
     left join ${ChatMessageAttachmentLinks}
@@ -210,6 +221,8 @@ export async function findCreateMessageHistory(input: {
     left join ${TranscriptContents}
       on ${TranscriptContents.audioUploadId} = ${Attachments.attachmentId}
       and ${Attachments.kind} = 'audio'
+    left join ${AudioTranscriptionJobs}
+      on ${AudioTranscriptionJobs.audioUploadId} = ${TranscriptContents.audioUploadId}
     order by
       recent_messages.created_at desc,
       recent_messages.role_order desc,
@@ -246,7 +259,7 @@ export async function findCreateMessageHistory(input: {
         role: row.role,
         content: row.content,
         createdAt: new Date(row.createdAt),
-        transcriptContents: [],
+        transcripts: [],
         images: [],
         contextCharCount: row.content.length,
       };
@@ -255,10 +268,20 @@ export async function findCreateMessageHistory(input: {
     }
 
     if (row.attachmentKind === "audio" && row.transcriptContent !== null) {
-      message.transcriptContents.push(row.transcriptContent);
+      const name = row.fileName ?? "";
+      message.transcripts.push({
+        content: row.transcriptContent,
+        label: {
+          name,
+          source: row.transcriptSource ?? "audio",
+          youtubeVideoId: row.youtubeVideoId,
+        },
+      });
+      // The same estimate as the current turn's, above.
       message.contextCharCount +=
         (row.transcriptCharCount ?? row.transcriptContent.length) +
-        input.transcriptSeparatorCharCount;
+        TRANSCRIPT_BLOCK_FIXED_CHARS +
+        name.length;
     }
 
     if (row.attachmentKind === "image" && row.attachmentId !== null) {

@@ -1,9 +1,26 @@
 import { describe, expect, it } from "vitest";
 import {
+  durationOf,
   formatTimestamp,
   paragraphsOf,
   transcriptText,
 } from "@parley/server-kit/transcription/transcript";
+
+describe("durationOf", () => {
+  it("runs to the end of the last thing said, whatever the order", () => {
+    expect(
+      durationOf([
+        { start: 0, end: 12.5, text: "a" },
+        { start: 3, end: 7, text: "b" },
+      ]),
+    ).toBe(12.5);
+  });
+
+  it("is null with nothing to go by", () => {
+    expect(durationOf([])).toBeNull();
+    expect(durationOf(null)).toBeNull();
+  });
+});
 
 describe("formatTimestamp", () => {
   it("writes minutes and seconds under an hour, and hours past one", () => {

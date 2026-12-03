@@ -16,7 +16,7 @@ const log = logger.child({ component: "whisper" });
 
 /**
  * Transcription runs on this machine, with whisper.cpp through
- * @fugood/whisper.node, whose prebuilt binding npm installs for this platform:
+ * @fugood/whisper.node, whose prebuilt binding is installed for this platform:
  * Metal on Apple Silicon, the CPU elsewhere. ffmpeg decodes the file first,
  * and voice detection cuts out the silences.
  */

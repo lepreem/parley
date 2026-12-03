@@ -19,6 +19,8 @@ export type StagedSource = {
   /** Object URL for image previews; revoked when the source is dropped. */
   previewUrl: string | null;
   charCount: number | null;
+  /** How long the recording runs, in seconds, once it's transcribed. */
+  durationSeconds: number | null;
   error: string | null;
   /** Kept so a failed upload can be retried without re-picking the file. */
   file: File | null;
@@ -41,9 +43,20 @@ const statusLabels: Record<SourceStatus, string> = {
   failed: "failed",
 };
 
+/** A recording's length as people write it: 0:19, 4:05, or 1:02:03. */
+export function formatLength(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = String(total % 60).padStart(2, "0");
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}`
+    : `${minutes}:${secs}`;
+}
+
 export function sourceStatusLabel(source: StagedSource): string {
-  if (source.status === "ready" && source.charCount != null) {
-    return `ready · ${source.charCount.toLocaleString()} chars`;
+  if (source.status === "ready" && source.durationSeconds != null) {
+    return `ready · ${formatLength(source.durationSeconds)}`;
   }
   return statusLabels[source.status];
 }
@@ -58,6 +71,7 @@ export function stageSource(
     sourceUploadId: null,
     previewUrl: null,
     charCount: null,
+    durationSeconds: null,
     error: null,
     file: null,
     youtubeUrl: null,

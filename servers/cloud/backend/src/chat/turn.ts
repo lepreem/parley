@@ -1,491 +1,472 @@
+/**
+ * A chat turn, start to finish. Imported as `turns`.
+ *
+ * A turn starts three ways: a message (POST .../messages), an edit (PATCH
+ * .../messages/:id) or a background tool's result (resumeCalls, at the end).
+ * Each becomes a TurnInput, and every one goes the same way, in startTurn:
+ *
+ *   claim → read → plan (plan.ts) → rewind, for an edit → reply (reply.ts)
+ *
+ * Everything up to the reply happens before the response goes back; a turn
+ * that can't run is turned away there and destroys nothing. The reply is
+ * written and saved after.
+ */
+
+import type { Context } from "hono";
 import type { z } from "zod";
-import type {
-  MessageSource,
-  ReasoningEffort,
-  TurnStats,
-} from "@parley/contract";
-import type { ReplyInProgressEntry } from "@parley/server-kit/memory/repliesInProgress";
-import { logger, messageOf } from "@parley/server-kit/runtime/logger";
-import { addSource } from "@parley/server-kit/webSources";
+import { randomUUID } from "node:crypto";
+import type { MessageAttachmentInput, ReasoningEffort } from "@parley/contract";
+import type { Tier } from "@parley/contract/tiers";
+import { logger } from "@parley/server-kit/runtime/logger";
 import * as data from "../data";
-import { chat, type ChatTurn } from "../ai";
-import { measurePreparation } from "../metrics/preparationMetrics";
-import * as uploads from "../uploads/uploads";
-import type { messageCreateBodySchema } from "../schema/messages.schema";
-import {
-  MAX_CONTEXT_CHARS,
-  MAX_HISTORY_MESSAGES,
-  admitHistory,
-  completionTokenCeiling,
-  countMessagesInContextWindow,
-} from "./contextWindow";
+import { chat } from "../ai";
+import * as agentTools from "../agentTools";
 import * as memory from "../memory";
-import { buildPrompt, countImageInputs, withTranscripts } from "./prompt";
-import type { TurnClaim } from "./turnClaim";
-import { CAPABILITIES, howToReach, type Tier } from "@parley/contract/tiers";
-import { refusalOf } from "../middleware/auth.middleware";
+import {
+  measureStep,
+  withTurnMetrics,
+  type TurnMetrics,
+} from "../metrics/turnMetrics";
+import type { messageCreateBodySchema } from "../schema/messages.schema";
+import * as uploads from "../uploads/uploads";
+import {
+  MAX_HISTORY_MESSAGES,
+  Rejected,
+  attachmentIds,
+  planTurn,
+  type Plan,
+  type Reads,
+} from "./plan";
+import { openReply, writeReply } from "./reply";
 
 const log = logger.child({ component: "chat-turn" });
 
-const FALLBACK_CONVERSATION_TITLE_CHARS = 80;
+/**
+ * Answers a message or an edit as the response to its request: server-sent
+ * events (see reply.ts), or a plain JSON error for a turn that can't run.
+ */
+export function run(c: Context, input: TurnInput) {
+  return withTurnMetrics(input.conversationId, async (metrics) => {
+    const started = await startTurn(input, metrics);
+    if (started instanceof Rejected) {
+      return c.json(started.body, started.status);
+    }
+    return started.reply.respond(c);
+  });
+}
 
-/** One user turn to answer, as the request asked for it. */
-export type TurnRequest = {
+/**
+ * Claims, reads, plans and, for an edit, rewinds; then starts the reply.
+ * Returns the reply and how its writing ends, or why the turn can't run.
+ */
+async function startTurn(input: TurnInput, metrics: TurnMetrics) {
+  // The conversation, so no other turn answers it at the same time, and the
+  // attachments, so none is deleted while the turn reads them.
+  const lock = claim(input);
+
+  let plan: Plan | Rejected;
+  try {
+    plan = planTurn(input, await read(input, lock));
+    if (!(plan instanceof Rejected) && input.kind === "edit") {
+      plan = (await rewind(input, lock)) ?? plan;
+    }
+  } catch (error) {
+    await lock.release();
+    throw error;
+  }
+  if (plan instanceof Rejected) {
+    // Released before answering, so a client that retries at once doesn't
+    // meet its own claim.
+    await lock.release();
+    return plan;
+  }
+
+  const reply = openReply(input, metrics);
+  // Not awaited by run(): the response goes back now, and the reply is
+  // written and saved whether or not the client stays to read it. GET
+  // .../messages is the source of truth.
+  const written = writeReply(input, plan, lock, reply).catch(
+    (error: unknown) => {
+      log.error("Writing a reply failed", error);
+      return "failed" as const;
+    },
+  );
+  return { reply, written };
+}
+
+/* --------------------------------------------------------------- the input */
+
+type TurnBase = {
   userId: string;
   /** Whose turn it is: what it may ask for, and the key it's billed to. */
   tier: Tier;
   conversationId: string;
+  /** The message, as the user wrote it or as Parley wrote a tool's result. */
   content: string;
-  chosenModelId: string;
-  /** How hard the model thinks; left to the model when undefined. */
-  reasoningEffort: ReasoningEffort | undefined;
-  /** Whether the model may search the web and open pages. */
-  webSearch: boolean;
-  /** Every attachment, images and transcripts, in the order they were sent. */
-  attachmentIds: string[];
-  imageUploadIds: string[];
-  audioUploadIds: string[];
-  /** The conversation's head as the client last saw it. */
-  expectedLastMessageId: string | null;
+  /** Images and transcripts, in the order they were sent. */
+  attachments: MessageAttachmentInput[];
+  settings: {
+    chosenModelId: string;
+    /** How hard the model thinks; left to the model when undefined. */
+    reasoningEffort: ReasoningEffort | undefined;
+    /** Whether the model may search the web and open pages. */
+    webSearch: boolean;
+  };
+  /** The conversation's last message as the turn found it; null for a new chat. */
+  head: string | null;
 };
 
-export function turnRequestFrom(
-  { userId, tier }: { userId: string; tier: Tier },
+/** One turn to answer, however it started. */
+export type TurnInput =
+  | (TurnBase & { kind: "message" })
+  /** Replaces a message and everything after it. */
+  | (TurnBase & { kind: "edit"; replacing: string })
+  /** A background tool's result, which the message carries. */
+  | (TurnBase & {
+      kind: "toolResult";
+      answers: { toolName: string; asyncToolCallId: string };
+    });
+
+type SendBody = z.output<typeof messageCreateBodySchema>;
+type Sender = { userId: string; tier: Tier };
+
+/** The turn a validated POST .../messages asks for. */
+export function messageInput(
+  sender: Sender,
   conversationId: string,
-  {
-    messageContent,
-    chosenModelId,
-    reasoningEffort,
-    webSearch,
-    attachments,
-    lastMessageId,
-  }: z.output<typeof messageCreateBodySchema>,
-): TurnRequest {
+  body: SendBody,
+): TurnInput {
+  return { kind: "message", ...baseFrom(sender, conversationId, body) };
+}
+
+/** The turn a validated PATCH .../messages/:messageId asks for. */
+export function editInput(
+  sender: Sender,
+  { conversationId, messageId }: { conversationId: string; messageId: string },
+  body: SendBody,
+): TurnInput {
+  return {
+    kind: "edit",
+    replacing: messageId,
+    ...baseFrom(sender, conversationId, body),
+  };
+}
+
+function baseFrom(
+  { userId, tier }: Sender,
+  conversationId: string,
+  body: SendBody,
+): TurnBase {
   return {
     userId,
     tier,
     conversationId,
-    content: messageContent,
-    chosenModelId,
-    reasoningEffort,
-    webSearch: webSearch ?? false,
-    attachmentIds: attachments.map((attachment) =>
-      attachment.type === "image"
-        ? attachment.imageUploadId
-        : attachment.audioUploadId,
-    ),
-    imageUploadIds: attachments.flatMap((attachment) =>
-      attachment.type === "image" ? [attachment.imageUploadId] : [],
-    ),
-    audioUploadIds: attachments.flatMap((attachment) =>
-      attachment.type === "transcript" ? [attachment.audioUploadId] : [],
-    ),
-    expectedLastMessageId: lastMessageId,
+    content: body.messageContent,
+    attachments: body.attachments,
+    settings: {
+      chosenModelId: body.chosenModelId,
+      reasoningEffort: body.reasoningEffort,
+      webSearch: body.webSearch ?? false,
+    },
+    head: body.lastMessageId,
   };
 }
 
-/** A turn that can't run, with the answer the request gets instead. */
-export class TurnRejected extends Error {
-  constructor(
-    readonly status: 400 | 404 | 409 | 413,
-    readonly body: { message: string; maxChars?: number; chars?: number },
-  ) {
-    super(body.message);
+/* --------------------------------------------------------------- the claim */
+
+/**
+ * What one turn holds while it runs: the conversation, so no other turn
+ * answers it at the same time, and its attachments, so none is deleted out
+ * from under it. Both are taken under one token.
+ */
+export type TurnClaim = {
+  token: string;
+  /** Groups the claim's timings with the reads read() runs beside it. */
+  readBatchId: string;
+  /** False when the conversation moved on or another turn holds it. */
+  conversationClaimedPromise: Promise<boolean>;
+  /** False when an attachment is missing or not the user's. */
+  attachmentsReservedPromise: Promise<boolean>;
+  /**
+   * Lets go of both, for a turn that won't be saved. A saved turn lets go in
+   * the transaction that saves it, so it never calls this. Never throws.
+   */
+  release(): Promise<void>;
+};
+
+/**
+ * Starts taking the claim and the reservations. Neither is awaited here, so
+ * read() can read everything else the turn needs alongside them.
+ */
+function claim(input: TurnInput): TurnClaim {
+  const token = randomUUID();
+  const readBatchId = randomUUID();
+  const conversationClaimedPromise = measureStep(
+    "claimConversationTurn",
+    readBatchId,
+    () =>
+      data.conversations.claimConversationTurn(
+        input.userId,
+        input.conversationId,
+        input.head,
+        token,
+      ),
+  ).then((claimToken) => claimToken !== null);
+  const attachmentsReservedPromise = measureStep(
+    "claimAttachments",
+    readBatchId,
+    () =>
+      data.attachments.claimAttachments(
+        input.userId,
+        attachmentIds(input).all,
+        token,
+      ),
+  );
+
+  async function release() {
+    // A failed read elsewhere doesn't cancel the claim; let it land before
+    // undoing it, or the undo could run first and leave it held.
+    await Promise.allSettled([
+      conversationClaimedPromise,
+      attachmentsReservedPromise,
+    ]);
+    await data.attachments.unclaimAttachments(token).catch((error) => {
+      log.error("Failed to release attachment reservations", error, {
+        conversationId: input.conversationId,
+      });
+    });
+    await data.conversations
+      .unclaimConversationTurn(input.userId, input.conversationId, token)
+      .catch((error) => {
+        log.error("Failed to release conversation turn claim", error, {
+          conversationId: input.conversationId,
+        });
+      });
   }
+
+  return {
+    token,
+    readBatchId,
+    conversationClaimedPromise,
+    attachmentsReservedPromise,
+    release,
+  };
 }
 
-type AdmittedTurn = {
-  role: ChatTurn["role"];
-  promptContent: string;
-  contextCharCount: number;
-  imageUrls: string[];
-};
-
-export type PreparedTurn = {
-  /** The prompt, oldest turn first. */
-  prompt: ChatTurn[];
-  /** Each replayed turn's length, newest first, for the next turn's window. */
-  historyCharCounts: number[];
-  newTurnCharCount: number;
-  /** The new turn's transcripts, kept with its text once it's saved. */
-  newTurnTranscripts: data.messages.HistoryTranscript[];
-  /** What went into the prompt, for the turn's stats. */
-  contextStats: TurnStats["context"];
-};
-
-/** History candidates as the prompt would carry them, measured for the budget. */
-function measureHistory(candidates: readonly data.messages.HistoryCandidate[]) {
-  return candidates.map((candidate) => {
-    const promptContent = withTranscripts(
-      candidate.content,
-      candidate.transcripts.map((transcript) => transcript.content),
-    );
-    return {
-      role: candidate.role,
-      promptContent,
-      contextCharCount: promptContent.length,
-      images: candidate.images,
-    };
-  });
-}
+/* --------------------------------------------------------------- the reads */
 
 /**
- * Admits the history that fits, then signs only the images it kept.
+ * Everything the turn reads, in one batch beside the claim it waits on: the
+ * slowest of them is what the turn waits for. An edit reads the history from
+ * before the message it replaces, since none of what follows is context.
  */
-async function admitAndSignHistory(
-  userId: string,
-  candidates: readonly data.messages.HistoryCandidate[],
-  newTurnCharCount: number,
-  newTurnImageCount: number,
-): Promise<AdmittedTurn[]> {
-  const admitted = admitHistory(
-    measureHistory(candidates),
-    newTurnCharCount,
-    newTurnImageCount,
-  );
-  const urlByImageUploadId = await data.images.resolveImageAttachmentUrls(
-    userId,
-    admitted.flatMap((turn) => turn.images),
-  );
+async function read(input: TurnInput, lock: TurnClaim): Promise<Reads> {
+  const { userId, conversationId, settings } = input;
+  const { imageUploadIds, audioUploadIds } = attachmentIds(input);
+  const knownText = memory.historyText.known(userId, conversationId);
+  const measured = <T>(operation: string, run: () => PromiseLike<T>) =>
+    measureStep(operation, lock.readBatchId, run);
 
-  return admitted.map(({ images, ...turn }) => ({
-    ...turn,
-    imageUrls: images.flatMap((image) => {
-      const url = urlByImageUploadId.get(image.imageUploadId);
-      return url ? [url] : [];
-    }),
-  }));
-}
-
-/**
- * Settles the claim, the reservations and everything the turn reads in one
- * batch, then checks all of it. Throws TurnRejected for anything that stops
- * the turn. `beforeMessageId` takes the history from before a message instead
- * of from the tail: an edit replaces that message and everything after it, so
- * none of it is context.
- */
-export async function prepareTurn(
-  request: TurnRequest,
-  claim: TurnClaim,
-  beforeMessageId?: string,
-): Promise<PreparedTurn> {
-  const knownText = memory.historyText.known(
-    request.userId,
-    request.conversationId,
-  );
   const [
-    conversationClaimed,
+    conversation,
     attachmentsReserved,
-    newTurnResolvedImages,
-    newTurnTranscriptByAudioUploadId,
+    modelOffered,
+    model,
+    newTurnImages,
+    transcriptByAudioUploadId,
     historyCandidates,
+    instructions,
   ] = await Promise.all([
-    claim.conversationClaimedPromise,
-    claim.attachmentsReservedPromise,
-    measurePreparation("resolveImages", claim.preparationId, () =>
-      data.images.resolveImages(request.userId, request.imageUploadIds),
+    conversationState(input, lock),
+    lock.attachmentsReservedPromise,
+    measured("offersModelTo", () =>
+      chat.offersModelTo(input.tier, settings.chosenModelId),
     ),
-    measurePreparation("findTranscripts", claim.preparationId, () =>
-      data.transcripts.findTranscripts(request.userId, request.audioUploadIds),
+    measured("findModel", () => chat.findModel(settings.chosenModelId)),
+    measured("resolveImages", () =>
+      data.images.resolveImages(userId, imageUploadIds),
     ),
-    measurePreparation("findContextHistory", claim.preparationId, () =>
+    measured("findTranscripts", () =>
+      data.transcripts.findTranscripts(userId, audioUploadIds),
+    ),
+    measured("findContextHistory", () =>
       data.messages.findContextHistory({
-        userId: request.userId,
-        conversationId: request.conversationId,
+        userId,
+        conversationId,
         maximumMessageCount: MAX_HISTORY_MESSAGES,
-        ...(beforeMessageId === undefined ? {} : { beforeMessageId }),
+        ...(input.kind === "edit" ? { beforeMessageId: input.replacing } : {}),
         ...(knownText === undefined ? {} : { knownText }),
       }),
     ),
-  ]);
-  memory.historyText.rememberHistory(
-    request.userId,
-    request.conversationId,
-    historyCandidates,
-  );
-
-  if (!conversationClaimed) {
-    const ownedConversation = await data.conversations.findOwnedConversation(
-      request.userId,
-      request.conversationId,
-    );
-    throw ownedConversation
-      ? new TurnRejected(409, {
-          message: "Conversation changed or a response is already in progress",
-        })
-      : new TurnRejected(404, { message: "Conversation not found" });
-  }
-  const capabilities = CAPABILITIES[request.tier];
-  if (!(await chat.offersModelTo(request.tier, request.chosenModelId))) {
-    throw new TurnRejected(400, {
-      message: `Invalid model: ${howToReach(request.tier) ?? "upgrade"} to use this model`,
-    });
-  }
-  // Thinking is paid for, and only the guest key's credit limit stops guests
-  // spending, so they leave it to the model.
-  if (request.reasoningEffort && !capabilities.chooseEffort) {
-    throw new TurnRejected(400, {
-      message: refusalOf(request.tier, "chooseEffort"),
-    });
-  }
-  // Searches are charged on top of the tokens.
-  if (request.webSearch && !capabilities.webSearch) {
-    throw new TurnRejected(400, {
-      message: refusalOf(request.tier, "webSearch"),
-    });
-  }
-  if (newTurnResolvedImages.length !== request.imageUploadIds.length) {
-    throw new TurnRejected(404, { message: "Image not found" });
-  }
-  const newTurnTranscripts = request.audioUploadIds.flatMap((audioUploadId) => {
-    const content = newTurnTranscriptByAudioUploadId.get(audioUploadId);
-    return content === undefined ? [] : [{ audioUploadId, content }];
-  });
-  if (newTurnTranscripts.length !== request.audioUploadIds.length) {
-    throw new TurnRejected(404, { message: "Transcript not found" });
-  }
-
-  const newTurnContent = withTranscripts(
-    request.content,
-    newTurnTranscripts.map((transcript) => transcript.content),
-  );
-  if (newTurnContent.length >= MAX_CONTEXT_CHARS) {
-    throw new TurnRejected(413, {
-      message: "Message is too long for one message",
-      maxChars: MAX_CONTEXT_CHARS,
-      chars: newTurnContent.length,
-    });
-  }
-
-  const history = await admitAndSignHistory(
-    request.userId,
-    historyCandidates,
-    newTurnContent.length,
-    newTurnResolvedImages.length,
-  );
-  const prompt = buildPrompt(
-    history,
-    chat.buildUserTurn(
-      newTurnContent,
-      newTurnResolvedImages.map((image) => image.url),
+    measured("findInstructions", () =>
+      data.projects.findConversationInstructions(userId, conversationId),
     ),
-  );
-  // The request schema already turned away new images for a text-only
-  // model, before anything was claimed; this also covers replayed ones.
-  if (
-    countImageInputs(prompt) > 0 &&
-    !(await chat.findModel(request.chosenModelId))?.acceptsImages
-  ) {
-    throw new TurnRejected(400, {
-      message: "Invalid model: must accept image input",
-    });
-  }
-  if (!attachmentsReserved) {
-    throw new TurnRejected(404, { message: "Attachment not found" });
-  }
+  ]);
+  memory.historyText.rememberHistory(userId, conversationId, historyCandidates);
 
-  const historyCharCounts = history.map((turn) => turn.contextCharCount);
+  // The history read is already held to the turns that fit last time, so
+  // this signs little the plan won't use.
+  const imageUrlById = await data.images.resolveImageAttachmentUrls(
+    userId,
+    historyCandidates.flatMap((candidate) => candidate.images),
+  );
+
   return {
-    prompt,
-    historyCharCounts,
-    newTurnCharCount: newTurnContent.length,
-    newTurnTranscripts,
-    contextStats: {
-      historyReadMessages: historyCandidates.length,
-      historyCachedMessages: historyCandidates.filter((candidate) =>
-        knownText?.messages.has(candidate.id),
-      ).length,
-      historyMessages: history.length,
-      historyChars: historyCharCounts.reduce((total, n) => total + n, 0),
-      newTurnChars: newTurnContent.length,
-      maxChars: MAX_CONTEXT_CHARS,
-      maxHistoryMessages: MAX_HISTORY_MESSAGES,
-    },
+    conversation,
+    attachmentsReserved,
+    modelOffered,
+    model,
+    newTurnImages,
+    transcriptByAudioUploadId,
+    historyCandidates,
+    historyCachedMessages: historyCandidates.filter((candidate) =>
+      knownText?.messages.has(candidate.id),
+    ).length,
+    imageUrlById,
+    instructions,
   };
 }
 
 /**
- * Drops a message and everything after it, under the claim this turn already
- * holds, and releases the images that lose their last link. Only a user
- * message can be replaced; the check happens before anything is deleted.
+ * Whether this turn holds the conversation. When it doesn't, whether that's
+ * because it moved on (or another turn holds it) or isn't the user's at all:
+ * it waits for the claim, then makes one more read to tell those apart.
  */
-export async function rewindTo(
-  request: TurnRequest,
-  claim: TurnClaim,
-  messageId: string,
-) {
-  const rewound = await data.messages.deleteOwnedMessage(
-    request.userId,
-    request.conversationId,
-    messageId,
-    { claimToken: claim.token, onlyRole: "user" },
+async function conversationState(
+  input: TurnInput,
+  lock: TurnClaim,
+): Promise<Reads["conversation"]> {
+  if (await lock.conversationClaimedPromise) return "claimed";
+  const owned = await data.conversations.findOwnedConversation(
+    input.userId,
+    input.conversationId,
+  );
+  return owned ? "changed" : "missing";
+}
+
+/* ----------------------------------------------------------------- an edit */
+
+/**
+ * Drops the message an edit replaces and everything after it, under the
+ * claim the turn already holds, and releases the images that lose their last
+ * link. Only a user message can be replaced; that's checked before anything
+ * is deleted. Undefined when it's done, or why it couldn't be.
+ */
+async function rewind(
+  input: TurnInput & { kind: "edit" },
+  lock: TurnClaim,
+): Promise<Rejected | undefined> {
+  const rewound = await measureStep("rewindTo", undefined, () =>
+    data.messages.deleteOwnedMessage(
+      input.userId,
+      input.conversationId,
+      input.replacing,
+      { claimToken: lock.token },
+    ),
   );
 
-  if (!rewound) {
-    throw new TurnRejected(404, { message: "Message not found" });
-  }
+  if (!rewound) return new Rejected(404, { message: "Message not found" });
   if (rewound.status === "wrong_role") {
-    throw new TurnRejected(400, {
-      message: "Only user messages can be edited",
-    });
+    return new Rejected(400, { message: "Only user messages can be edited" });
   }
   if (rewound.status === "active") {
-    throw new TurnRejected(409, {
-      message: "A response is already in progress",
-    });
+    return new Rejected(409, { message: "A response is already in progress" });
   }
 
   await uploads.deleteObjects(
-    request.userId,
+    input.userId,
     rewound.imageUploadIds.map((uploadId) => ({
       kind: "image" as const,
       uploadId,
     })),
   );
+  return undefined;
 }
 
-async function titleForFirstTurn(request: TurnRequest) {
-  const { content, conversationId } = request;
-  const fallback = content
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, FALLBACK_CONVERSATION_TITLE_CHARS);
-
-  try {
-    return (
-      (await chat.generateTitle("conversation", content, {
-        tier: request.tier,
-      })) || fallback
-    );
-  } catch (error) {
-    log.warn("Conversation title generation failed", {
-      conversationId,
-      error: messageOf(error),
-    });
-    return fallback;
-  }
-}
+/* ------------------------------------------------ a background tool's result */
 
 /**
- * Asks the model, handing each piece of the answer to `onDelta`, then saves
- * the turn and lets go of the claim in one transaction, keeping its text for
- * the next turn's history read here. Returns the conversation's new head.
- * `onModelFinished` marks the model being done with a reply that will be
- * saved, stopped or not.
- *
- * A stopped reply is saved with what came before the stop, marked as
- * stopped. One stopped before anything came isn't saved: this returns null,
- * and the caller still holds the claim.
+ * How many times a result tries for the chat when it moved on in between,
+ * as when the user sends a message the moment the result is due.
  */
-export async function answerTurn(
-  request: TurnRequest,
-  claim: TurnClaim,
-  prepared: PreparedTurn,
-  entry: ReplyInProgressEntry,
-  onDelta: (delta: string) => void,
-  onReasoning: (delta: string) => void,
-  onModelFinished: () => void,
-) {
-  const conversationTitle =
-    request.expectedLastMessageId === null
-      ? titleForFirstTurn(request)
-      : Promise.resolve(undefined);
+const RESUME_CLAIM_TRIES = 3;
 
-  const model = await chat.findModel(request.chosenModelId);
-  const sources: MessageSource[] = [];
-  let reasoning = "";
-
-  let assistantContent: string;
-  let stopped = false;
-  try {
-    assistantContent = await chat.complete(
-      request.chosenModelId,
-      prepared.prompt,
-      {
-        onDelta: async (delta) => {
-          entry.append(delta);
-          onDelta(delta);
-        },
-        onReasoning: (delta) => {
-          reasoning += delta;
-          onReasoning(delta);
-        },
-        onUsage: (usage) =>
-          log.info("Chat turn usage", {
-            conversationId: request.conversationId,
-            model: request.chosenModelId,
-            imageCount: countImageInputs(prepared.prompt),
-            promptTokens: usage.inputTokens,
-            cachedTokens: usage.inputTokensDetails.cachedTokens,
-            cacheWriteTokens: usage.inputTokensDetails.cacheWriteTokens,
-            completionTokens: usage.outputTokens,
-            reasoningTokens: usage.outputTokensDetails.reasoningTokens,
-            webSearches: usage.serverToolUseDetails?.webSearchRequests,
-            webToolCalls: usage.serverToolUseDetails?.toolCallsExecuted,
-            cost: usage.cost,
-          }),
-        maxOutputTokens: completionTokenCeiling(model, request.reasoningEffort),
-        reasoningEffort: request.reasoningEffort,
-        ...(request.webSearch
-          ? {
-              webSearch: true,
-              onSource: (url: unknown, title: unknown) =>
-                addSource(sources, url, title),
-              // Only the site: the full address can say what someone is asking
-              // about. Counted by site, this says what's worth building for.
-              onUnreadPage: (url: unknown, error: unknown) =>
-                log.info("Web page unread", {
-                  site:
-                    typeof url === "string" && URL.canParse(url)
-                      ? new URL(url).hostname
-                      : undefined,
-                  error,
-                }),
-            }
-          : {}),
-        sessionId: request.conversationId,
-        signal: entry.signal,
-        tier: request.tier,
-      },
-    );
-  } catch (error) {
-    if (!entry.stopped) throw error;
-    if (entry.text.length === 0) return null;
-    assistantContent = entry.text;
-    stopped = true;
+/**
+ * Asks the model again for each call, with what came of the work it left
+ * going, as a new message in the chat: what agentTools/asyncWork.ts ends in.
+ * A call that can't be answered now (the chat is busy, or the model failed)
+ * is handed back for the sweep to try again. Shutdown waits for the one
+ * being answered and leaves the rest for another process.
+ */
+export async function resumeCalls(asyncToolCallIds: readonly string[]) {
+  for (const id of asyncToolCallIds) {
+    await memory.resumedCalls
+      .answer(() => resumeCall(id))
+      .catch((error: unknown) =>
+        log.error("Answering a background tool's result failed", error, {
+          asyncToolCallId: id,
+        }),
+      );
   }
-  onModelFinished();
+}
 
-  const title = await conversationTitle;
-  const saved = await measurePreparation(
-    "persistAndUnclaimChatTurn",
-    undefined,
-    () =>
-      data.messages.persistAndUnclaimChatTurn({
-        userId: request.userId,
-        conversationId: request.conversationId,
-        content: request.content,
-        attachmentIds: request.attachmentIds,
-        chosenModelId: request.chosenModelId,
-        assistantContent,
-        stopped,
-        sources,
-        reasoning,
-        conversationTitle: title,
-        contextWindowMessageCount: countMessagesInContextWindow([
-          assistantContent.length,
-          prepared.newTurnCharCount,
-          ...prepared.historyCharCounts,
-        ]),
-        claimToken: claim.token,
-      }),
-  );
-  memory.historyText.rememberTurn(request.userId, request.conversationId, {
-    userMessageId: saved.userMessageId,
-    content: request.content,
-    transcripts: prepared.newTurnTranscripts,
-    assistantMessageId: saved.assistantMessageId,
-    assistantContent,
-  });
-  return { lastMessageId: saved.assistantMessageId, stopped, sources };
+async function resumeCall(asyncToolCallId: string) {
+  // Only one instance gets the call, however many heard it was ready.
+  const call = await data.asyncToolCalls.claimForResume(asyncToolCallId);
+  if (!call) return;
+
+  let outcome: "saved" | "cancelled" | "failed" | "busy" = "busy";
+  try {
+    const result = await agentTools.resultOf(call);
+    for (let tries = 0; tries < RESUME_CLAIM_TRIES; tries++) {
+      // The head the result goes after: whatever the chat is at now.
+      const conversation = await data.conversations.findOwnedConversation(
+        call.userId,
+        call.conversationId,
+      );
+      // A deleted chat took the call with it.
+      if (!conversation) return;
+
+      const input: TurnInput = {
+        kind: "toolResult",
+        answers: { toolName: call.toolName, asyncToolCallId: call.id },
+        userId: call.userId,
+        tier: call.tier,
+        conversationId: call.conversationId,
+        content: `[From Parley, not the user: ${call.toolName} has finished.] ${result.text}`,
+        attachments: result.attachments,
+        settings: {
+          chosenModelId: call.chosenModelId,
+          reasoningEffort: call.reasoningEffort ?? undefined,
+          webSearch: call.webSearch,
+        },
+        head: conversation.lastMessageId,
+      };
+      const started = await withTurnMetrics(call.conversationId, (metrics) =>
+        startTurn(input, metrics),
+      );
+      if (!(started instanceof Rejected)) {
+        outcome = await started.written;
+        return;
+      }
+      // Anything but the chat being busy won't change by trying again now.
+      if (started.status !== 409) {
+        log.warn("A background tool's result was turned away", {
+          asyncToolCallId: call.id,
+          status: started.status,
+          message: started.body.message,
+        });
+        outcome = "failed";
+        return;
+      }
+    }
+  } finally {
+    // Saved marks the call resumed in the same transaction. A busy chat
+    // isn't the call's fault, so it doesn't count towards giving up.
+    if (outcome !== "saved") {
+      await data.asyncToolCalls.releaseResume(call.id, {
+        attempted: outcome !== "busy",
+      });
+    }
+  }
 }

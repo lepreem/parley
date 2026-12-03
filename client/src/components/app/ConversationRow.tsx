@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 import { MAX_TITLE_LENGTH } from "@parley/contract/limits";
 import { Link } from "react-router-dom";
 import type { Conversation } from "../../api/conversations";
+import type { Project } from "../../api/projects";
 import { useServer } from "../../hooks/server/useServer";
 import { Icon } from "../ui/Icon";
 import { useDismissable } from "../ui/useDismissable";
@@ -14,6 +15,14 @@ type ConversationRowProps = {
   onOpen: () => void;
   onRename: (title: string) => void;
   onDelete: () => void;
+  /**
+   * The projects it can be moved to, with the move itself. Left out where
+   * there are no projects, and there's no "Move to project".
+   */
+  move?: {
+    projects: readonly Project[];
+    onMove: (projectId: string | null) => void;
+  };
 };
 
 export function ConversationRow({
@@ -22,20 +31,56 @@ export function ConversationRow({
   onOpen,
   onRename,
   onDelete,
+  move,
 }: ConversationRowProps) {
   const server = useServer();
   const [menuOpen, setMenuOpen] = useState(false);
+  // The menu's second page: where to move the chat.
+  const [choosingProject, setChoosingProject] = useState(false);
+  // Where a right-click opened the menu, relative to the row; null opens it
+  // under the three dots.
+  const [menuAt, setMenuAt] = useState<{ left: number; top: number } | null>(
+    null,
+  );
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState(conversation.title);
-  const menuRef = useDismissable<HTMLDivElement>(menuOpen, () =>
-    setMenuOpen(false),
-  );
+  const menuRef = useDismissable<HTMLDivElement>(menuOpen, () => {
+    setMenuOpen(false);
+    setChoosingProject(false);
+  });
+  const moveTo = (projectId: string | null) => {
+    setMenuOpen(false);
+    setChoosingProject(false);
+    move?.onMove(projectId);
+  };
+  const otherProjects =
+    move?.projects.filter((project) => project.id !== conversation.projectId) ??
+    [];
 
   const submitRename = (event: FormEvent) => {
     event.preventDefault();
     const title = draftTitle.trim();
     if (title && title !== conversation.title) onRename(title);
     setRenaming(false);
+  };
+
+  // Right-click opens the same menu as the three dots, at the pointer, kept
+  // inside the row so the sidebar doesn't clip it sideways.
+  const openMenuAtPointer = (event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    if (menuRef.current?.contains(event.target as Node)) return;
+    const row = event.currentTarget.getBoundingClientRect();
+    // The wider of the menu's two pages (w-52), so "Move to" fits too.
+    const menuWidth = 208;
+    setMenuAt({
+      left: Math.max(
+        4,
+        Math.min(event.clientX - row.left, row.width - menuWidth - 4),
+      ),
+      top: event.clientY - row.top,
+    });
+    setChoosingProject(false);
+    setMenuOpen(true);
   };
 
   if (renaming) {
@@ -61,7 +106,7 @@ export function ConversationRow({
   }
 
   return (
-    <div className="group/row relative">
+    <div className="group/row relative" onContextMenu={openMenuAtPointer}>
       <Link
         to={sectionPath(server, conversation.id)}
         onClick={onOpen}
@@ -77,7 +122,11 @@ export function ConversationRow({
 
       <button
         type="button"
-        onClick={() => setMenuOpen((open) => !open)}
+        onClick={() => {
+          setChoosingProject(false);
+          setMenuAt(null);
+          setMenuOpen((open) => !open);
+        }}
         aria-label={`Actions for ${conversation.title}`}
         aria-expanded={menuOpen}
         className={`absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-faint transition-opacity hover:bg-sunk hover:text-ink focus-visible:opacity-100 ${
@@ -89,11 +138,56 @@ export function ConversationRow({
         <Icon name="more" className="h-4 w-4" />
       </button>
 
-      {menuOpen && (
+      {menuOpen && choosingProject && (
         <div
           ref={menuRef}
-          className="absolute right-1 top-9 z-30 w-40 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg"
+          style={menuAt ?? undefined}
+          className={`absolute z-30 ${menuAt ? "" : "right-1 top-9"} max-h-72 w-52 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-lg`}
         >
+          <p className="eyebrow px-3 pb-1 pt-2 text-faint">Move to</p>
+          {otherProjects.map((project) => (
+            <button
+              key={project.id}
+              type="button"
+              onClick={() => moveTo(project.id)}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-sunk"
+            >
+              <Icon name="folder" className="h-4 w-4 shrink-0" />
+              <span className="truncate">{project.name}</span>
+            </button>
+          ))}
+          {otherProjects.length === 0 && !conversation.projectId && (
+            <p className="px-3 py-2 text-sm text-faint">No projects yet.</p>
+          )}
+          {conversation.projectId && (
+            <button
+              type="button"
+              onClick={() => moveTo(null)}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-sunk hover:text-ink"
+            >
+              <Icon name="close" className="h-4 w-4 shrink-0" />
+              Remove from project
+            </button>
+          )}
+        </div>
+      )}
+
+      {menuOpen && !choosingProject && (
+        <div
+          ref={menuRef}
+          style={menuAt ?? undefined}
+          className={`absolute z-30 ${menuAt ? "" : "right-1 top-9"} w-44 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg`}
+        >
+          {move && (
+            <button
+              type="button"
+              onClick={() => setChoosingProject(true)}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-sunk"
+            >
+              <Icon name="folder" className="h-4 w-4" />
+              Move to project
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {

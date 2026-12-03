@@ -75,8 +75,9 @@ function toleratedColumns(): Record<string, string[]> {
  * id. A table not listed tolerates nothing.
  */
 const TOLERATED_UPDATES: Record<string, string[]> = {
-  // A guest's messages move to the account they sign in to (users.adoptGuest).
-  chat_messages: ["user_id"],
+  // A background tool call: no text, only where the call is. What it is
+  // stays as it was written.
+  async_tool_calls: ["status", "attempts", "resume_claimed_at"],
 };
 
 // The history text cache keeps message and transcript text by id, so neither
@@ -84,7 +85,7 @@ const TOLERATED_UPDATES: Record<string, string[]> = {
 // table that hangs off a message is part of it, and gets the trigger too:
 //   CREATE TRIGGER "<table>_immutable" BEFORE UPDATE ON "<table>"
 //     FOR EACH ROW EXECUTE FUNCTION "refuse_update"();
-// in a migration from `npm run db:generate -- --custom --name <name>`.
+// in a migration from `bun run db:generate -- --custom --name <name>`.
 describe("written-once tables", () => {
   it("each refuse updates", () => {
     const guarded = new Set(

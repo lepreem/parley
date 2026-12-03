@@ -14,7 +14,7 @@ export function ServerUnreachable() {
         </p>
         {import.meta.env.DEV && (
           <p className="mt-3 font-mono text-[11px] text-faint">
-            npm run dev:local
+            bun run dev:local
           </p>
         )}
       </div>

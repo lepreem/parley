@@ -1,10 +1,10 @@
 import * as data from "../data";
 import { logger } from "@parley/server-kit/runtime/logger";
-import type { DeliveryMetadata } from "../message-queue/messageQueue";
+import type { DeliveryMetadata } from "../message-queue";
 import type { UploadId } from "@parley/server-kit/ids";
-import { eventHub } from "../sse/hub";
-import { youtubeCaptions } from "../supadata";
-import { handleTranscribeJob } from "./transcribeJob";
+import * as youtubeCaptions from "../youtubeCaptions";
+import { completeAudioJob } from "./audioJob";
+import { announceJobFinished } from "./audioJobWork";
 
 const log = logger.child({ component: "youtube-captions" });
 
@@ -51,10 +51,13 @@ export async function handleYoutubeCaptionsJob(
     return;
   }
 
-  await handleTranscribeJob({ audioUploadId, ...captions }, delivery);
+  await completeAudioJob(audioUploadId, delivery, async () => ({
+    ...captions,
+    fromCaptions: true,
+  }));
 }
 
 async function fail(audioUploadId: UploadId, userId: string, error: string) {
   await data.jobs.failAudioJobById(audioUploadId, error);
-  eventHub.send(userId, "jobUpdated", { audioUploadId });
+  announceJobFinished(userId, audioUploadId);
 }

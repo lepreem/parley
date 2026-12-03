@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useJobQuery } from "../../hooks/queries/useJobQueries";
-import { useToast } from "../../hooks/toast/useToast";
 import { downloadTextFile, resultFileName } from "../../lib/download";
+import { formatLength } from "../../sources/types";
 import { useSources } from "../../sources/useSources";
 import { useShell } from "../app/shellContext";
 import { Icon } from "../ui/Icon";
@@ -16,7 +16,6 @@ function TranscriptBody({
   audioUploadId: string;
   onClose: () => void;
 }) {
-  const toast = useToast();
   const draftKey = useDraftKey();
   const { sources, attachExisting } = useSources(draftKey);
   const jobQuery = useJobQuery(audioUploadId);
@@ -50,10 +49,6 @@ function TranscriptBody({
       fileName: job.fileName,
       source: job.source,
     });
-    toast.show({
-      kind: "success",
-      message: `${job.fileName} added to the message.`,
-    });
     onClose();
   };
 
@@ -71,7 +66,9 @@ function TranscriptBody({
         />
         <span className="text-[11px] text-faint">
           {ready
-            ? `${job.transcript?.length.toLocaleString()} chars`
+            ? job.durationSeconds != null
+              ? formatLength(job.durationSeconds)
+              : "ready"
             : job.status}
         </span>
         <span className="flex-1" />

@@ -1,16 +1,9 @@
 // TODO: stop referring to ONLY images as attachments. attachments means both in one var, seperated by "kind" attr.
 
 import type { ChatMessage, MessagesResponse } from "@parley/contract";
-import { randomUUID } from "node:crypto";
-import { logger } from "@parley/server-kit/runtime/logger";
 import * as data from "../data";
-import {
-  measurePreparation,
-  withPreparationMetrics,
-} from "../metrics/preparationMetrics";
-import * as uploads from "../uploads/uploads";
 import * as memory from "../memory";
-import { streamTurn, type TurnMetrics } from "../chat/replyStream";
+import * as turns from "../chat/turn";
 import { authed } from "../middleware/auth.middleware";
 import { validate } from "../middleware/validate.middleware";
 import { conversationReqParamSchema } from "../schema/conversations.schema";
@@ -18,13 +11,6 @@ import {
   messageCreateBodySchema,
   messageReqParamSchema,
 } from "../schema/messages.schema";
-import {
-  prepareTurn,
-  rewindTo,
-  turnRequestFrom,
-  type TurnRequest,
-} from "../chat/turn";
-import { claimTurn } from "../chat/turnClaim";
 
 function toMessageJson(
   row: data.messages.MessageRow,
@@ -37,6 +23,7 @@ function toMessageJson(
     content: row.content,
     chosenModelId: row.chosenModelId,
     stopped: row.stopped,
+    ...(row.toolResultOf === null ? {} : { toolResultOf: row.toolResultOf }),
     sources: row.sources,
     reasoning: row.reasoning,
     conversationId: row.conversationId,
@@ -100,72 +87,34 @@ export const handleListMessages = authed.createHandlers(
   },
 );
 
-/**
- * Times every step of a turn from the handler's start (after auth and body
- * validation). Each step logs "Message preparation operation completed"; the
- * claims and the reads that run beside them share a promiseAllId, so the
- * slowest of them is what the turn waited for. The steps are kept too, for
- * the stats the turn's `done` carries.
- */
-function withTurnMetrics<T>(
-  request: TurnRequest,
-  run: (metrics: TurnMetrics) => T,
-): T {
-  const metrics = {
-    log: logger.child({
-      controller: "messages",
-      requestId: randomUUID(),
-      conversationId: request.conversationId,
-    }),
-    startedAt: performance.now(),
-    steps: [],
-  };
-  return withPreparationMetrics(metrics, () => run(metrics));
-}
-
 /** POST /conversations/:conversationId/messages — answer a new user turn. */
 export const handleCreateMessage = authed.createHandlers(
   validate("param", conversationReqParamSchema),
   validate("json", messageCreateBodySchema),
-  async (c) => {
-    const request = turnRequestFrom(
-      c.var,
-      c.req.valid("param").conversationId,
-      c.req.valid("json"),
-    );
-    return withTurnMetrics(request, (metrics) => {
-      const claim = claimTurn(request);
-      return streamTurn(c, request, metrics, claim, () =>
-        prepareTurn(request, claim),
-      );
-    });
-  },
+  (c) =>
+    turns.run(
+      c,
+      turns.messageInput(
+        c.var,
+        c.req.valid("param").conversationId,
+        c.req.valid("json"),
+      ),
+    ),
 );
 
 /**
  * PATCH /conversations/:conversationId/messages/:messageId — replace a message
- * and everything after it with a fresh turn. The claim is taken up front, the
- * new turn is validated, and only then is the old tail dropped, so a request
- * that would be rejected takes nothing with it. The replacement is a new
+ * and everything after it with a fresh turn. The replacement is a new
  * message; the edited one is gone.
  */
 export const handlePatchMessage = authed.createHandlers(
   validate("param", messageReqParamSchema),
   validate("json", messageCreateBodySchema),
-  async (c) => {
-    const { conversationId, messageId } = c.req.valid("param");
-    const request = turnRequestFrom(c.var, conversationId, c.req.valid("json"));
-    return withTurnMetrics(request, (metrics) => {
-      const claim = claimTurn(request);
-      return streamTurn(c, request, metrics, claim, async () => {
-        const prepared = await prepareTurn(request, claim, messageId);
-        await measurePreparation("rewindTo", undefined, () =>
-          rewindTo(request, claim, messageId),
-        );
-        return prepared;
-      });
-    });
-  },
+  (c) =>
+    turns.run(
+      c,
+      turns.editInput(c.var, c.req.valid("param"), c.req.valid("json")),
+    ),
 );
 
 /**
@@ -183,31 +132,5 @@ export const handleStopReply = authed.createHandlers(
     return memory.repliesInProgress.stop(c.var.userId, conversationId)
       ? c.body(null, 204)
       : c.json({ message: "No reply in progress" }, 404);
-  },
-);
-
-/** DELETE /conversations/:conversationId/messages/:messageId */
-export const handleDeleteMessage = authed.createHandlers(
-  validate("param", messageReqParamSchema),
-  async (c) => {
-    const { userId } = c.var;
-    const { conversationId, messageId } = c.req.valid("param");
-
-    const result = await data.messages.deleteOwnedMessage(
-      userId,
-      conversationId,
-      messageId,
-    );
-
-    if (!result) return c.json({ message: "Message not found" }, 404);
-    // Without `onlyRole` the only other outcome is a claimed turn.
-    if (result.status !== "deleted")
-      return c.json({ message: "A response is already in progress" }, 409);
-
-    await uploads.deleteObjects(
-      userId,
-      result.imageUploadIds.map((uploadId) => ({ kind: "image", uploadId })),
-    );
-    return c.json({ message: "Message deleted" }, 200);
   },
 );

@@ -25,6 +25,11 @@ export type Conversation = {
   title: string;
   createdAt: string;
   updatedAt: string;
+  /**
+   * The project it's in, or null for none. Absent from a server without
+   * projects: the local one, for now.
+   */
+  projectId?: string | null;
 };
 
 /** GET /conversations, most recently active first. */
@@ -35,6 +40,40 @@ export type CreateConversationBody = { conversationTitle?: string };
 
 /** PATCH /conversations/:conversationId */
 export type RenameConversationBody = { conversationTitle: string };
+
+/* ---------------------------------------------------------------- projects */
+
+// Only the cloud server has projects, for now.
+
+/**
+ * A group of conversations, and instructions every one of them is answered
+ * with.
+ */
+export type Project = {
+  id: string;
+  name: string;
+  /** Sent to the model with each turn of the project's chats; may be empty. */
+  instructions: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** GET /projects, most recently made first. */
+export type ProjectsResponse = { projects: Project[] };
+
+/** POST /projects */
+export type CreateProjectBody = { name: string; instructions?: string };
+
+/** PATCH /projects/:projectId: whichever of these change. */
+export type UpdateProjectBody = { name?: string; instructions?: string };
+
+/** POST /conversations on a server with projects: a new chat in a project. */
+export type CreateProjectConversationBody = CreateConversationBody & {
+  projectId?: string;
+};
+
+/** PUT /conversations/:conversationId/project: into a project, or out (null). */
+export type MoveConversationBody = { projectId: string | null };
 
 /* ---------------------------------------------------------------- messages */
 
@@ -69,7 +108,15 @@ export type ChatMessage = {
   transcriptAttachments: MessageTranscript[];
   /** An assistant reply someone stopped before it finished. */
   stopped: boolean;
-  /** The web pages a search found for this reply; empty when none ran. */
+  /**
+   * A user-role message Parley wrote, not the user: the result of a tool the
+   * model ran in the background, by the tool's name.
+   */
+  toolResultOf?: string;
+  /**
+   * The web pages the model found or read for this reply, and the ones it
+   * tried to open and couldn't; empty when it didn't use the web.
+   */
   sources: MessageSource[];
   /**
    * What the model thought before it answered, as it showed it: its own
@@ -79,7 +126,15 @@ export type ChatMessage = {
   reasoning?: string;
 };
 
-export type MessageSource = { url: string; title: string };
+export type MessageSource = {
+  url: string;
+  title: string;
+  /** The model tried to open this page and couldn't. */
+  unread?: true;
+};
+
+/** What a reply is doing on the web before its next words. */
+export type ReplyActivity = "searching" | "reading";
 
 /**
  * A turn the server is answering right now. Neither message is stored until
@@ -90,6 +145,8 @@ export type ReplyInProgress = {
   content: string;
   /** The reply so far. */
   assistantContent: string;
+  /** The message is a background tool's result: see ChatMessage. */
+  toolResultOf?: string;
 };
 
 /** GET /conversations/:conversationId/messages, oldest first. */
@@ -158,6 +215,13 @@ export type TurnStats = {
     /** Characters those carried, transcripts included. */
     historyChars: number;
     newTurnChars: number;
+    /**
+     * Pages past replies read, sent again with the messages they answered,
+     * and the characters they took. A server that doesn't keep pages leaves
+     * them out.
+     */
+    pages?: number;
+    pageChars?: number;
     maxChars: number;
     maxHistoryMessages: number;
   };
@@ -170,10 +234,20 @@ export type TurnStats = {
 export type ReplyStreamEvents = {
   delta: { delta: string };
   /**
-   * A piece of what the model is thinking, ahead of its answer: its own
-   * reasoning, or a summary of it for models that keep theirs hidden. Shown
-   * while the answer hasn't started, and not saved. A server or model that
-   * doesn't think aloud never sends it.
+   * The model is calling one of Parley's own routes for the user: renaming a
+   * chat, making a project. Whatever it changes, the client's copy of it is
+   * stale from now on. Only the cloud server sends it, for now.
+   */
+  toolCall: { name: string };
+  /**
+   * The model has started a search or opened a page. It lasts until the next
+   * `delta` or `reasoning`. A server that can't tell never sends it.
+   */
+  activity: { activity: ReplyActivity };
+  /**
+   * A piece of what the model is thinking: its own reasoning, or a summary of
+   * it. Shown while the answer hasn't started, then kept with the message. A
+   * server or model that doesn't think aloud never sends it.
    */
   reasoning: { delta: string };
   /**
@@ -331,6 +405,8 @@ export type Job = {
   status: JobStatus;
   /** Only once the job has completed. */
   transcript: string | null;
+  /** How long the recording runs, in seconds; null until it's transcribed. */
+  durationSeconds: number | null;
   error: string | null;
   /** The video a YouTube job was made from, which the client plays; null otherwise. */
   youtubeVideoId: string | null;
@@ -400,6 +476,11 @@ export type QueuedYoutube = {
 export type ServerEvents = {
   /** A job changed; refetch it. */
   jobUpdated: { audioUploadId: string };
+  /**
+   * The server started a reply nobody sent a message for: the model's
+   * answer to a background tool's result. `replyFinished` follows.
+   */
+  replyStarted: { conversationId: string; toolResultOf: string };
   /** A reply finished, was stopped or failed; refetch the conversation. */
   replyFinished: { conversationId: string };
   /** What a conversation's reply is waiting for the person to answer, now. */

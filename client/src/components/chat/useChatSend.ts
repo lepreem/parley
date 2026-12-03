@@ -9,6 +9,7 @@ import {
   type ChatMessage,
   type MessageAttachmentInput,
   type MessageSource,
+  type ReplyActivity,
   type MessagesResponse,
   type TurnStats,
 } from "../../api/messages";
@@ -229,6 +230,8 @@ type TurnInput = {
 
 type SendInput = TurnInput & {
   conversationId: string | undefined;
+  /** The project a new chat starts in; ignored once the chat exists. */
+  projectId?: string | undefined;
   /** Called once the conversation exists, before the reply starts. */
   onConversation: (conversationId: string) => void;
 };
@@ -342,6 +345,17 @@ export function useChatSend() {
           return { ...current, [target]: { ...turn, reasoning } };
         }),
       );
+      // Shown from the moment the model goes to the web until its next words
+      // or thoughts.
+      let activityShown = false;
+      const showActivity = (activity: ReplyActivity | undefined) => {
+        activityShown = activity !== undefined;
+        setPendingTurns((current) => {
+          const turn = current[target];
+          if (!turn) return current;
+          return { ...current, [target]: { ...turn, activity } };
+        });
+      };
 
       try {
         await streamMessage(
@@ -368,13 +382,30 @@ export function useChatSend() {
                 if (!turn) return current;
                 return { ...current, [target]: { ...turn, stoppable: true } };
               }),
-            onDelta: (delta) => deltas.push(delta),
-            onReasoning: (delta) => thoughts.push(delta),
+            onDelta: (delta) => {
+              if (activityShown) showActivity(undefined);
+              deltas.push(delta);
+            },
+            onActivity: showActivity,
+            onReasoning: (delta) => {
+              if (activityShown) showActivity(undefined);
+              thoughts.push(delta);
+            },
             onDone: (lastMessageId, stopped, sources, stats) => {
               stored = { id: lastMessageId, stopped, sources, stats };
             },
             onCancelled: () => {
               cancelled = true;
+            },
+            // The sidebar shows what the model renamed, moved or made as it
+            // happens rather than once the reply ends.
+            onToolCall: () => {
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.conversations(server.id),
+              });
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.projects(server.id),
+              });
             },
           },
         );
@@ -495,7 +526,7 @@ export function useChatSend() {
 
       try {
         if (!conversationId) {
-          const created = await createConversation(server);
+          const created = await createConversation(server, input.projectId);
           const createdId = created.id;
           conversationId = createdId;
           queryClient.setQueryData<Conversation[]>(

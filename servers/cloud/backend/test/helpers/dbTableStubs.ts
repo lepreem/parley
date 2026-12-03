@@ -8,7 +8,14 @@
  */
 export const tableStubs = {
   DEFAULT_CONVERSATION_TITLE: "New conversation",
-  users: { id: "id", createdAt: "created_at", updatedAt: "updated_at" },
+  users: {
+    id: "id",
+    avatarGlyph: "avatar_glyph",
+    avatarColor: "avatar_color",
+    username: "username",
+    createdAt: "created_at",
+    updatedAt: "updated_at",
+  },
 
   AudioTranscriptionJobs: {
     audioUploadId: "audio_upload_id",
@@ -46,6 +53,16 @@ export const tableStubs = {
     lastMessageId: "last_message_id",
     contextWindowMessageCount: "context_window_message_count",
     activeTurnClaimToken: "active_turn_claim_token",
+    userId: "user_id",
+    projectId: "project_id",
+  },
+
+  Projects: {
+    id: "id",
+    name: "name",
+    instructions: "instructions",
+    createdAt: "created_at",
+    updatedAt: "updated_at",
     userId: "user_id",
   },
 

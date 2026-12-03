@@ -15,6 +15,39 @@ function isInsideDirectory(filePath, directory) {
   );
 }
 
+/**
+ * The file or folder directly inside `directory` that holds `filePath`:
+ * "chat" for ai/chat/completion.ts, "completion" for ai/chat/completion.ts
+ * seen from ai/chat.
+ */
+function partOf(filePath, directory) {
+  return path.relative(directory, filePath).split(path.sep)[0];
+}
+
+/**
+ * The modules that keep their parts separate and hold the importer in one of
+ * those parts, not the entry: it may import nothing from another part.
+ */
+function siblingImportRules(modules, importerPath) {
+  return modules
+    .filter(({ separateFiles }) => separateFiles)
+    .map(({ directory, entry }) => {
+      const moduleDirectory = path.resolve(directory);
+      return {
+        moduleDirectory,
+        entry,
+        publicEntry: withoutTypeScriptExtension(
+          path.join(moduleDirectory, entry),
+        ),
+      };
+    })
+    .filter(
+      ({ moduleDirectory, publicEntry }) =>
+        isInsideDirectory(importerPath, moduleDirectory) &&
+        importerPath !== publicEntry,
+    );
+}
+
 export default {
   meta: {
     type: "problem",
@@ -34,6 +67,12 @@ export default {
               properties: {
                 directory: { type: "string" },
                 entry: { type: "string" },
+                /**
+                 * The files and folders beside the entry don't import each
+                 * other either: whatever needs two of them is put together
+                 * in the entry. A folder's own files may import each other.
+                 */
+                separateFiles: { type: "boolean" },
               },
               required: ["directory", "entry"],
               additionalProperties: false,
@@ -47,14 +86,17 @@ export default {
     messages: {
       privateModule:
         "Only {{entry}}.ts is public outside {{directory}}. Import from that entry point instead.",
+      siblingImport:
+        "The files and folders in {{directory}} don't import each other. Put what needs both together in {{entry}}.ts.",
     },
   },
 
   create(context) {
     const [options] = context.options;
     const importerPath = withoutTypeScriptExtension(context.filename);
-    // A module's own files import each other freely; only outsiders are held
-    // to the entry.
+    const siblingRules = siblingImportRules(options.modules, importerPath);
+    // A module's own files import each other freely, unless it keeps them
+    // separate; only outsiders are held to the entry.
     const modules = options.modules
       .map(({ directory, entry }) => {
         const moduleDirectory = path.resolve(directory);
@@ -71,7 +113,7 @@ export default {
           !isInsideDirectory(importerPath, moduleDirectory),
       );
 
-    if (modules.length === 0) return {};
+    if (modules.length === 0 && siblingRules.length === 0) return {};
 
     function checkImportSource(sourceNode) {
       if (
@@ -84,6 +126,24 @@ export default {
       const importedPath = withoutTypeScriptExtension(
         path.resolve(path.dirname(importerPath), sourceNode.value),
       );
+
+      const sibling = siblingRules.find(
+        ({ moduleDirectory }) =>
+          isInsideDirectory(importedPath, moduleDirectory) &&
+          partOf(importedPath, moduleDirectory) !==
+            partOf(importerPath, moduleDirectory),
+      );
+      if (sibling) {
+        context.report({
+          node: sourceNode,
+          messageId: "siblingImport",
+          data: {
+            directory: path.basename(sibling.moduleDirectory),
+            entry: sibling.entry,
+          },
+        });
+        return;
+      }
       const module = modules.find(({ moduleDirectory }) =>
         isInsideDirectory(importedPath, moduleDirectory),
       );

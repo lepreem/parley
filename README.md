@@ -29,11 +29,12 @@ The two servers never import from each other.
 
 ## What you need
 
-- **Node and npm**, to install and start it. The rest of the toolchain
-  (Node 22 and yt-dlp, pinned in `mise.toml` and `servers/local/mise.toml`)
-  comes through [mise](https://mise.jdx.dev), which `npm install` brings
-  along: the root's npm scripts install those on first run and run the app
-  with them.
+- **Node and [Bun](https://bun.sh)**, to install and start it. Bun only
+  installs the packages and runs the scripts; the app runs on Node. The rest
+  of the toolchain (Node 22 and yt-dlp, pinned in `mise.toml` and
+  `servers/local/mise.toml`) comes through [mise](https://mise.jdx.dev), which
+  `bun install` brings along: the root's scripts install those on first run
+  and run the app with them.
 - **Claude Code or Codex, logged in.** For Claude Code, run `claude` once and
   sign in; for [Codex](https://developers.openai.com/codex), run `codex login`
   and sign in with ChatGPT. Chat uses your Claude or ChatGPT plan, so it counts
@@ -44,20 +45,22 @@ The two servers never import from each other.
 ## Run it
 
 ```sh
-npm install         # installs the client's and both servers' dependencies too
-npm run start:local # builds the client and the local server, then serves both
+bun install         # installs the client's and both servers' dependencies too
+bun run start:local # builds the client and the local server, then serves both
 ```
 
 Then open <http://127.0.0.1:3002>.
 
 The app refuses to start if it can't run ffmpeg, Whisper or yt-dlp, or
 neither Claude Code nor Codex, and says which. Whisper (whisper.cpp) and ffmpeg come with
-`npm install`, built for your platform. Start it from the repo root rather
+`bun install`, built for your platform. Start it from the repo root rather
 than running `servers/local/` directly: that's what puts yt-dlp on its PATH.
 The first transcription downloads its Whisper model (`small`, about 470 MB);
 later ones start straight away. The mic button in the message box dictates
 with the same model: what you say comes back as text to edit before sending,
-and the recording isn't kept.
+and the recording isn't kept. Before it comes back, Claude Code's Haiku (or a
+small Codex model) takes out filler words and stumbles and fixes the
+punctuation; if that fails, you get the text as Whisper heard it.
 
 ## Where things live
 
@@ -104,10 +107,10 @@ again.
 ## Developing
 
 ```sh
-npm run dev:local           # the local server on :3002, restarting on changes
-npm run dev --prefix client # the client with hot reload on :5173
+bun run dev:local           # the local server on :3002, restarting on changes
+bun run --cwd client dev # the client with hot reload on :5173
 ```
 
 Open <http://localhost:5173/local>. `servers/local/ARCHITECTURE.md` describes
-how the local server fits together; `npm test` in `servers/local/` runs its
+how the local server fits together; `bun run test` in `servers/local/` runs its
 tests. Its debugger listens on 9231 (`chrome://inspect`).

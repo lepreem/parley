@@ -1,4 +1,4 @@
-import type { MessageTranscript } from "../../api/messages";
+import type { MessageTranscript, ReplyActivity } from "../../api/messages";
 
 export type TurnImage = {
   imageUploadId: string;
@@ -17,6 +17,8 @@ export type PendingTurn = {
   images: TurnImage[];
   transcripts: MessageTranscript[];
   assistantContent: string;
+  /** What the reply is doing on the web, until its next words come. */
+  activity?: ReplyActivity;
   /** What the model has thought aloud so far, ahead of its answer. */
   reasoning?: string;
   /**
@@ -32,4 +34,9 @@ export type PendingTurn = {
    * streaming here: what's shown is how far it had got, until it's saved.
    */
   elsewhere?: boolean;
+  /**
+   * The turn's message is a background tool's result, by the tool's name:
+   * the server started this reply itself, with nobody sending anything.
+   */
+  toolResultOf?: string;
 };
