@@ -94,7 +94,7 @@ export const handleCreateMessage = authed.createHandlers(
   (c) =>
     turns.run(
       c,
-      turns.requestFrom(
+      turns.messageInput(
         c.var,
         c.req.valid("param").conversationId,
         c.req.valid("json"),
@@ -110,14 +110,11 @@ export const handleCreateMessage = authed.createHandlers(
 export const handlePatchMessage = authed.createHandlers(
   validate("param", messageReqParamSchema),
   validate("json", messageCreateBodySchema),
-  (c) => {
-    const { conversationId, messageId } = c.req.valid("param");
-    return turns.run(
+  (c) =>
+    turns.run(
       c,
-      turns.requestFrom(c.var, conversationId, c.req.valid("json")),
-      { replacing: messageId },
-    );
-  },
+      turns.editInput(c.var, c.req.valid("param"), c.req.valid("json")),
+    ),
 );
 
 /**

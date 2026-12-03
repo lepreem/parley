@@ -92,12 +92,6 @@ const WEB_TOOLS: NonNullable<ResponsesRequest["tools"]> = [
   },
 ];
 
-/**
- * How many times one turn goes back to the model with what its tools
- * answered. A model that hasn't answered by then is going round in circles.
- */
-const MAX_TOOL_ROUNDS = 8;
-
 /** A tool of Parley's own: its parameters are a JSON Schema object. */
 type FunctionToolDefinition = {
   name: string;
@@ -117,14 +111,6 @@ export type FunctionTools = {
     signal?: AbortSignal,
   ) => Promise<string>;
 };
-
-/** The model kept calling tools and never answered. */
-class TooManyToolRounds extends Error {
-  constructor() {
-    super(`The model called tools ${MAX_TOOL_ROUNDS} times without answering`);
-    this.name = "TooManyToolRounds";
-  }
-}
 
 /**
  * Without this, models were seen to answer from memory about a page they had
@@ -364,7 +350,12 @@ async function callModelUntilAnswered(
   let input = responsesRequest.input;
   let full = "";
 
-  for (let roundNumber = 0; roundNumber < MAX_TOOL_ROUNDS; roundNumber++) {
+  // No cap on rounds: the person decides what a reply may spend, not the
+  // app (see TODO.md's note on limits). Stop or the reply's time limit ends
+  // it, checked here too, since a round of tools can finish without the
+  // model call that would notice.
+  for (;;) {
+    ctx.abortSignal.throwIfAborted();
     let roundStarted = false;
     const round = await callModelOnce(
       sender,
@@ -407,7 +398,6 @@ async function callModelUntilAnswered(
     }
     input = [...input, ...round.replay, ...outputs];
   }
-  throw new TooManyToolRounds();
 }
 
 export type ChatOptions = {

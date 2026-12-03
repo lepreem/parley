@@ -295,8 +295,8 @@ describe("answering a background tool's result", () => {
     const last = JSON.stringify(prompt.at(-1));
     expect(last).toContain("From Parley, not the user");
     expect(last).toContain("Never gonna give you up.");
-    // A reply to a result doesn't start more background work.
-    expect(options.tools?.definitions.map((d) => d.name)).not.toContain(
+    // No limit on chains: a reply to a result can start more work.
+    expect(options.tools?.definitions.map((d) => d.name)).toContain(
       "add_youtube_transcript",
     );
 

@@ -157,7 +157,7 @@ import {
   completionTokenCeiling,
   MAX_CONTEXT_CHARS,
   MAX_HISTORY_MESSAGES,
-} from "../../src/chat/contextWindow";
+} from "../../src/chat/plan";
 import { MAX_TRANSCRIPTS } from "../../src/schema/messages.schema";
 import { NoRoomToReply, type FunctionTools } from "../../src/ai/chat";
 import {

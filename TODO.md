@@ -23,6 +23,15 @@ The skeleton is in: a project groups chats and gives them instructions
 4. **Projects on the local server.** Cloud only for now
    (`Server.projects` in the client).
 
+## Limits
+
+Agent tool calls have no cap since 2026-11-30: a reply goes back to the model
+as many times as its tools ask (`src/ai/chat/completion.ts`), and a reply to
+a background tool's result can start more. Stop ends a reply as usual. To
+discuss: limits in general, which to loosen, and usage buckets the person
+manages instead, then the context and
+attachment caps in `src/chat/plan.ts`.
+
 ## Message latency
 
 Every turn logs its timings ("Message preparation operation completed",
@@ -36,10 +45,10 @@ to first token (median 1.76 s) far ahead of everything the server does.
    because the database makes its id; with ids made in the app the rest can
    go at once, or in one statement with CTEs.
 3. **`done` waits for the title** on a conversation's first turn
-   (`answerTurn`, `src/chat/turn.ts`). Save the turn without it, write the
+   (`writeReply`, `src/chat/reply.ts`). Save the turn without it, write the
    title when it arrives, and push it to the client.
 4. **An edit deletes dropped images from storage before it streams**
-   (`rewindTo`). The ledger already marks them deleted and the sweep removes
+   (`rewind`, `src/chat/turn.ts`). The ledger already marks them deleted and the sweep removes
    leftovers, so the storage call can run after the stream starts.
 5. **Re-signed image URLs are saved before the model call starts**
    (`resolveImageAttachmentUrls`). Only conversations reopened after ~7 days;

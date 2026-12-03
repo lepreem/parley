@@ -638,7 +638,38 @@ describe("chatAI with Parley's own tools", () => {
     ]);
   });
 
-  it("gives up on a model that keeps calling tools without answering", async () => {
+  it("goes back to the model for as long as it calls tools", async () => {
+    const callRounds = 20;
+    let sent = 0;
+    mockResponsesSend.mockImplementation(async () => {
+      sent += 1;
+      const round = sent;
+      return (async function* () {
+        if (round <= callRounds) {
+          yield functionCall(`call_${round}`, "rename_chat", {});
+        } else {
+          yield textDelta("Done at last.");
+        }
+      })();
+    });
+
+    const reply = await chat.complete(
+      MODEL_ID,
+      [{ role: "user", content: "yo" }],
+      {
+        tier: "free",
+        onDelta: () => {},
+        tools: tools(async () => "{}"),
+      },
+    );
+
+    expect(reply).toBe("Done at last.");
+    expect(mockResponsesSend).toHaveBeenCalledTimes(callRounds + 1);
+  });
+
+  it("stops a model that keeps calling tools when the reply is stopped", async () => {
+    const stop = new AbortController();
+    let calls = 0;
     mockResponsesSend.mockImplementation(async () =>
       (async function* () {
         yield functionCall("again", "rename_chat", {});
@@ -649,10 +680,15 @@ describe("chatAI with Parley's own tools", () => {
       chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
         tier: "free",
         onDelta: () => {},
-        tools: tools(async () => "{}"),
+        signal: stop.signal,
+        tools: tools(async () => {
+          calls += 1;
+          if (calls === 5) stop.abort();
+          return "{}";
+        }),
       }),
-    ).rejects.toThrow("without answering");
-    expect(mockResponsesSend).toHaveBeenCalledTimes(8);
+    ).rejects.toThrow();
+    expect(calls).toBe(5);
   });
 
   it("offers no tools to a call that doesn't stream, such as a title's", async () => {

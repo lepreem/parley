@@ -82,16 +82,14 @@ export function collectAgentTools(app: Hono): Map<string, AgentTool> {
 /**
  * The tools this tier is offered, as the model is told of them. Deletes wait for
  * an approval card, and a route behind a feature the tier lacks would only
- * turn the call away. Async tools only when the turn can save their calls.
+ * turn the call away.
  */
 export function definitionsFor(
   tools: ReadonlyMap<string, AgentTool>,
   tier: Tier,
-  { async }: { async: boolean },
 ): chat.FunctionTools["definitions"] {
   return [...tools.values()]
     .filter((tool) => tool.effect !== "delete")
-    .filter((tool) => async || !tool.async)
     .filter((tool) => !tool.feature || CAPABILITIES[tier][tool.feature])
     .map((tool) => ({
       name: tool.name,
