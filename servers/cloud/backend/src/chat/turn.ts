@@ -383,6 +383,7 @@ export async function answerTurn(
   prepared: PreparedTurn,
   entry: ReplyInProgressEntry,
   onDelta: (delta: string) => void,
+  onReasoning: (delta: string) => void,
   onModelFinished: () => void,
 ) {
   const conversationTitle =
@@ -392,6 +393,7 @@ export async function answerTurn(
 
   const model = await chat.findModel(request.chosenModelId);
   const sources: MessageSource[] = [];
+  let reasoning = "";
 
   let assistantContent: string;
   let stopped = false;
@@ -403,6 +405,10 @@ export async function answerTurn(
         onDelta: async (delta) => {
           entry.append(delta);
           onDelta(delta);
+        },
+        onReasoning: (delta) => {
+          reasoning += delta;
+          onReasoning(delta);
         },
         onUsage: (usage) =>
           log.info("Chat turn usage", {
@@ -464,6 +470,7 @@ export async function answerTurn(
         assistantContent,
         stopped,
         sources,
+        reasoning,
         conversationTitle: title,
         contextWindowMessageCount: countMessagesInContextWindow([
           assistantContent.length,

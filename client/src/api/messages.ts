@@ -67,6 +67,8 @@ type StreamCallbacks = {
   /** The reply has started, so it can be stopped from now on. */
   onOpen: () => void;
   onDelta: (delta: string) => void;
+  /** A piece of the model's thinking, ahead of its answer. */
+  onReasoning: (delta: string) => void;
   /** `stats` when the server sent them, for the reply's stats panel. */
   onDone: (
     lastMessageId: string,
@@ -91,6 +93,8 @@ function dispatchReplyEvent(
   >;
   if (eventName === "delta" && typeof data.delta === "string") {
     callbacks.onDelta(data.delta);
+  } else if (eventName === "reasoning" && typeof data.delta === "string") {
+    callbacks.onReasoning(data.delta);
   } else if (eventName === "done" && typeof data.lastMessageId === "string") {
     callbacks.onDone(
       data.lastMessageId,

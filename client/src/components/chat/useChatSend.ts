@@ -102,6 +102,7 @@ function toStoredTurns(
     content: string;
     stopped: boolean;
     sources: MessageSource[];
+    reasoning: string;
   },
 ): ChatMessage[] {
   const createdAt = new Date().toISOString();
@@ -334,6 +335,13 @@ export function useChatSend() {
           return { ...current, [target]: { ...turn, assistantContent } };
         }),
       );
+      const thoughts = createDeltaBuffer((reasoning) =>
+        setPendingTurns((current) => {
+          const turn = current[target];
+          if (!turn) return current;
+          return { ...current, [target]: { ...turn, reasoning } };
+        }),
+      );
 
       try {
         await streamMessage(
@@ -361,6 +369,7 @@ export function useChatSend() {
                 return { ...current, [target]: { ...turn, stoppable: true } };
               }),
             onDelta: (delta) => deltas.push(delta),
+            onReasoning: (delta) => thoughts.push(delta),
             onDone: (lastMessageId, stopped, sources, stats) => {
               stored = { id: lastMessageId, stopped, sources, stats };
             },
@@ -371,6 +380,7 @@ export function useChatSend() {
         );
       } finally {
         deltas.stop();
+        thoughts.stop();
         setStoppingKeys((current) => without(current, target));
       }
       if (cancelled) throw new TurnCancelled();
@@ -382,6 +392,7 @@ export function useChatSend() {
       const assistant = {
         id: stored?.id ?? `local:${localId()}`,
         content: deltas.text,
+        reasoning: thoughts.text,
         stopped: stored?.stopped ?? false,
         sources: stored?.sources ?? [],
       };

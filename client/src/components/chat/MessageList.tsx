@@ -73,7 +73,13 @@ export function MessageList({
     if (!stuckToBottom) return;
     const scroller = scrollRef.current;
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }, [messages, pending?.assistantContent, pending?.content, stuckToBottom]);
+  }, [
+    messages,
+    pending?.assistantContent,
+    pending?.reasoning,
+    pending?.content,
+    stuckToBottom,
+  ]);
 
   const followToBottom = useCallback(() => {
     const scroller = scrollRef.current;
@@ -122,6 +128,7 @@ export function MessageList({
                     modelId={message.chosenModelId}
                     stopped={message.stopped}
                     sources={message.sources}
+                    reasoning={message.reasoning}
                     stats={turnStats[message.id]}
                   />
                 ),
@@ -136,6 +143,7 @@ export function MessageList({
                   />
                   <AssistantTurn
                     content={pending.assistantContent}
+                    reasoning={pending.reasoning}
                     streaming
                     elsewhere={pending.elsewhere}
                   />

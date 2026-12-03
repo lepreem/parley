@@ -183,6 +183,9 @@ export const ChatMessages = pgTable(
     stopped: boolean("stopped").default(false).notNull(),
     // The web pages a search found for an assistant message.
     sources: jsonb("sources").$type<MessageSource[]>().default([]).notNull(),
+    // What the model thought aloud before an assistant message, shown with it.
+    // Never sent back to the model.
+    reasoning: text("reasoning").default("").notNull(),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()

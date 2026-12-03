@@ -17,6 +17,8 @@ export type PendingTurn = {
   images: TurnImage[];
   transcripts: MessageTranscript[];
   assistantContent: string;
+  /** What the model has thought aloud so far, ahead of its answer. */
+  reasoning?: string;
   /**
    * The turn didn't take and the chat is being reloaded. Nothing stands in
    * for it, and the turns an edit replaced stay hidden until the reload shows

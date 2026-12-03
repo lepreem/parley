@@ -202,7 +202,10 @@ async function streamChatAI(
   sender: OpenRouter,
   responsesRequest: ResponsesRequest,
   onDelta: (delta: string) => void | Promise<void>,
-  opts: Pick<ChatOptions, "onUsage" | "onSource" | "onUnreadPage">,
+  opts: Pick<
+    ChatOptions,
+    "onUsage" | "onSource" | "onUnreadPage" | "onReasoning"
+  >,
   {
     abortSignal,
     markProgress,
@@ -218,6 +221,10 @@ async function streamChatAI(
 
   let full = "";
   let reachedCeiling = false;
+  // Thinking comes in parts (a summary's sections, or one block per step of
+  // a long think), each streamed without a break before the next.
+  let reasonedSoFar = false;
+  let reasoningPartEnded = false;
 
   for await (const event of stream) {
     switch (event.type) {
@@ -233,6 +240,23 @@ async function streamChatAI(
           full += event.delta;
           await onDelta(event.delta);
         }
+        break;
+      // Not progress: a model can go quiet between parts of its thinking for
+      // longer than the between-chunk limit, as it can before its first token.
+      case "response.reasoning_text.delta":
+      case "response.reasoning_summary_text.delta":
+        if (event.delta && opts.onReasoning) {
+          const breakBefore = reasonedSoFar && reasoningPartEnded;
+          reasonedSoFar = true;
+          reasoningPartEnded = false;
+          await opts.onReasoning(
+            breakBefore ? `\n\n${event.delta}` : event.delta,
+          );
+        }
+        break;
+      case "response.reasoning_text.done":
+      case "response.reasoning_summary_text.done":
+        reasoningPartEnded = true;
         break;
       case "response.output_item.done":
         readPages(event.item, opts);
@@ -254,6 +278,11 @@ async function streamChatAI(
 
 type ChatOptions = {
   onDelta?: ((delta: string) => void | Promise<void>) | undefined;
+  /**
+   * Each piece of the model's thinking as it streams, ahead of the reply:
+   * its reasoning, or OpenAI's summary of it. Only a streamed call gets it.
+   */
+  onReasoning?: ((delta: string) => void | Promise<void>) | undefined;
   /**
    * What a streamed call spent, as the provider reports it. The report comes
    * after the last of the reply, so a call stopped early never gets one.
@@ -297,7 +326,15 @@ export async function complete(
     instructions: opts.webSearch ? webInstructions() : undefined,
     maxOutputTokens: opts.maxOutputTokens,
     reasoning: opts.reasoningEffort
-      ? { effort: opts.reasoningEffort }
+      ? {
+          effort: opts.reasoningEffort,
+          // OpenAI's models stream a summary of their hidden reasoning when
+          // no effort is set, but not when one is unless it's asked for.
+          // Asking changes how they think in nothing else.
+          ...(opts.onReasoning && opts.reasoningEffort !== "none"
+            ? { summary: "auto" as const }
+            : {}),
+        }
       : undefined,
     // `sort: "latency"` routes to the lowest time-to-first-token endpoint (no
     // load balancing); paired with the sticky sessionId, turns stay on one fast,

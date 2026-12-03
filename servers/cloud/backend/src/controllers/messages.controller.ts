@@ -38,6 +38,7 @@ function toMessageJson(
     chosenModelId: row.chosenModelId,
     stopped: row.stopped,
     sources: row.sources,
+    reasoning: row.reasoning,
     conversationId: row.conversationId,
     createdAt: row.createdAt.toISOString(),
     attachments: images,

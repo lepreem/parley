@@ -71,6 +71,12 @@ export type ChatMessage = {
   stopped: boolean;
   /** The web pages a search found for this reply; empty when none ran. */
   sources: MessageSource[];
+  /**
+   * What the model thought before it answered, as it showed it: its own
+   * reasoning, or a summary of it. Empty when it didn't think aloud; left out
+   * by a server that doesn't keep it.
+   */
+  reasoning?: string;
 };
 
 export type MessageSource = { url: string; title: string };
@@ -163,6 +169,13 @@ export type TurnStats = {
  */
 export type ReplyStreamEvents = {
   delta: { delta: string };
+  /**
+   * A piece of what the model is thinking, ahead of its answer: its own
+   * reasoning, or a summary of it for models that keep theirs hidden. Shown
+   * while the answer hasn't started, and not saved. A server or model that
+   * doesn't think aloud never sends it.
+   */
+  reasoning: { delta: string };
   /**
    * The turn is saved. `stopped` when it was stopped partway. `stats` is how
    * the turn went, for anyone curious; a server that doesn't time its turns

@@ -71,6 +71,13 @@
       "when": 1793778075794,
       "tag": "0009_message_sources",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795092849868,
+      "tag": "0010_message_reasoning",
+      "breakpoints": true
     }
   ]
 }

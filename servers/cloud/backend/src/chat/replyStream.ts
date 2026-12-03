@@ -124,6 +124,7 @@ async function writeReply({
         }
         sseEvents.push("delta", { delta });
       },
+      (delta) => sseEvents.push("reasoning", { delta }),
       () => {
         timings.modelFinishedAfterMs = msSince(metrics.startedAt);
       },
