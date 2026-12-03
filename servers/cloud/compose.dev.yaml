@@ -1,0 +1,47 @@
+# The development database, and what `bun run stack` changes to use it. Layered
+# on compose.yaml, like compose.prod.yaml; deploys never read this file.
+#
+#   bun run db:start   (from the repo root: just the database)
+#   bun run stack      (the production topology, against it)
+#
+# Production's database is Supabase's. Development has its own so that a schema
+# push, a dev server's sweeps or a test user's chats never touch production's.
+# Files are still in Supabase, in buckets of their own (STORAGE_BUCKET_SUFFIX).
+
+services:
+  postgres:
+    # Supabase's major version. The data survives on the named volume; to start
+    # over, `docker volume rm parley_postgres-data` with the container removed.
+    image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
+    environment:
+      - POSTGRES_USER=parley
+      - POSTGRES_PASSWORD=parley
+      - POSTGRES_DB=parley
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      # Loopback only, which is why a fixed password is fine.
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "parley", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # Doppler's DATABASE_URL is the host's way in, so it's replaced with the
+  # compose network's, as MQ_URL is in compose.yaml.
+  migrate:
+    environment:
+      - &database-url DATABASE_URL=postgresql://parley:parley@postgres:5432/parley
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    environment:
+      - *database-url
+      - STORAGE_BUCKET_SUFFIX
+
+volumes:
+  postgres-data:
