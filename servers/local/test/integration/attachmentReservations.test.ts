@@ -120,7 +120,7 @@ describe("attachment reservations", () => {
       attachmentIds: [imageUploadId, audioUploadId],
       chosenModelId: "test-model",
       assistantContent: "Summary",
-      contextWindowMessageCount: 2,
+      session: null,
       claimToken,
     });
     expect(await db.select().from(ChatMessageAttachmentLinks)).toHaveLength(2);
@@ -155,7 +155,7 @@ describe("attachment reservations", () => {
         attachmentIds: [imageUploadId],
         chosenModelId: "test-model",
         assistantContent: "Description",
-        contextWindowMessageCount: 2,
+        session: null,
         claimToken,
       }),
     ).rejects.toThrow("Conversation turn claim was lost");

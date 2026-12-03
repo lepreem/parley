@@ -13,6 +13,9 @@ import {
 } from "drizzle-orm/sqlite-core";
 import type { TranscriptSegment } from "@parley/server-kit/transcription/transcript";
 
+/** A reply's place in its program's own session, as the adapters name it. */
+export type StoredSession = { program: string; id: string; at: string };
+
 export const jobStatuses = [
   "queued",
   "processing",
@@ -118,8 +121,11 @@ export const Conversations = sqliteTable(
       .notNull(),
 
     lastMessageId: text("last_message_id"),
-    contextWindowMessageCount: integer("context_window_message_count")
-      .default(0)
+    // Whether the last message's session ends at that message. Not while a turn
+    // runs, nor after one that was never saved, which the session still holds:
+    // the next turn then branches from the last message instead.
+    sessionAtHead: integer("session_at_head", { mode: "boolean" })
+      .default(false)
       .notNull(),
     activeTurnClaimToken: text("active_turn_claim_token"),
     // When the active turn was claimed. Without it a claim is only ever
@@ -142,7 +148,7 @@ export const ChatMessages = sqliteTable(
       .primaryKey()
       .$defaultFn(() => randomUUID()),
     // Which side of the chat wrote this row — mirrors the chat-completion API's
-    // turn roles so history can be replayed to the model as-is.
+    // turn roles.
     role: text("role", { enum: chatRoles }).notNull(),
     // Orders a turn's two messages, which can share a timestamp: the user's
     // comes first. Text would sort 'assistant' before 'user'.
@@ -157,6 +163,9 @@ export const ChatMessages = sqliteTable(
     // An assistant reply someone stopped partway; its content is what came
     // before they did.
     stopped: integer("stopped", { mode: "boolean" }).default(false).notNull(),
+    // Where an assistant message left its program's own session; null for
+    // user messages, and for one whose program never said.
+    session: text("session", { mode: "json" }).$type<StoredSession>(),
     // The web pages a search found for an assistant message.
     sources: text("sources", { mode: "json" })
       .$type<MessageSource[]>()

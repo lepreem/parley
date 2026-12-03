@@ -32,7 +32,7 @@ export const tableStubs = {
     createdAt: "created_at",
     updatedAt: "updated_at",
     lastMessageId: "last_message_id",
-    contextWindowMessageCount: "context_window_message_count",
+    sessionAtHead: "session_at_head",
     activeTurnClaimToken: "active_turn_claim_token",
   },
 

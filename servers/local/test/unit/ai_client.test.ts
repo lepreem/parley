@@ -81,19 +81,20 @@ describe("connectChat", () => {
 
 describe("chatAI", () => {
   it("runs a turn on the program that serves its model", async () => {
-    mockCodex.chat.mockResolvedValue("Hi from Codex");
+    const reply = { text: "Hi from Codex", session: null, interrupted: false };
+    mockCodex.chat.mockResolvedValue(reply);
 
     await expect(
-      chatAI("codex/gpt-6", [{ role: "user", content: "Hi" }], {
+      chatAI("codex/gpt-6", "Hi", {
         permissionMode: "acceptEdits",
         carried: [{ type: "command", command: "ls" }],
       }),
-    ).resolves.toBe("Hi from Codex");
+    ).resolves.toBe(reply);
 
     expect(mockClaude.chat).not.toHaveBeenCalled();
     expect(mockCodex.chat).toHaveBeenCalledWith(
       "codex/gpt-6",
-      [{ role: "user", content: "Hi" }],
+      "Hi",
       expect.objectContaining({
         permissionMode: "acceptEdits",
         carried: [{ type: "command", command: "ls" }],
@@ -103,9 +104,9 @@ describe("chatAI", () => {
   });
 
   it("refuses a model no program runs", async () => {
-    await expect(
-      chatAI("openai/gpt-4o-mini", [{ role: "user", content: "Hi" }]),
-    ).rejects.toThrow("No chat program runs openai/gpt-4o-mini");
+    await expect(chatAI("openai/gpt-4o-mini", "Hi")).rejects.toThrow(
+      "No chat program runs openai/gpt-4o-mini",
+    );
   });
 });
 

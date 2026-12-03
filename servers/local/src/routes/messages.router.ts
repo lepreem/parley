@@ -21,12 +21,6 @@ messagesRouter.get(
   messagesController.handleListMessages,
 );
 
-messagesRouter.delete(
-  `/:${CTX_KEYS.messageId}`,
-  validateReqParams(messageReqParamSchema),
-  messagesController.handleDeleteMessage,
-);
-
 messagesRouter.post(
   "/",
   validateReqParams(conversationReqParamSchema),

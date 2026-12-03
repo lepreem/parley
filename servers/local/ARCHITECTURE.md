@@ -59,8 +59,8 @@ family).
 
 Either way a turn runs from the home folder on the user's own setup: their
 settings, permissions, instructions files, MCP servers and hooks decide what it
-can do, as in their terminal. The app adds only instructions for reading the
-conversation and what the person picked for that message: model, effort, web
+can do, as in their terminal. The app adds only which session to go on with
+and what the person picked for that message: model, effort, web
 search, and how freely it may act (the picker under the message box: their own
 settings, allow edits, or allow all; for Codex those are its own config, the
 `workspace-write` sandbox, and no approvals with full access).
@@ -74,12 +74,30 @@ command for the rest of the chat. What a terminal keeps for the session, the
 app hands to the conversation's later runs (`carry`), since each message is a
 run of its own.
 
-Neither program keeps history the way the app does (edits and deletes rewrite
-it), so each run is handed the whole conversation as one message: every turn in
-`<user>` or `<assistant>` tags, its images in place. The app's own small jobs,
-like titles, run as a plain model with no tools or settings, since they read
-text they shouldn't act on: Claude Code's Haiku, or Codex's default model when
-it's the only one.
+The program owns the conversation. A chat is one Claude Code session or one
+Codex thread, kept by the program where it keeps the person's own: an adapter
+is handed the new message and where the last reply left that session
+(`resumeFrom`), never the conversation, so the app has no say in what the model
+sees of it or when it's compacted. What the app saves is for showing on screen,
+and each assistant message carries its place in the session
+(`chat_messages.session`).
+
+- **The next message** goes on with the session where it ends.
+- **An edit** branches from the reply before the edited message, in a session of
+  its own. So does the turn after one that was never saved (failed, or stopped
+  before any text), since the session still holds it:
+  `conversations.session_at_head` says whether the session ends at the last
+  saved reply. Claude Code branches with `--resume-session-at`, which its help
+  doesn't list; Codex with `thread/fork`.
+- **Stop** interrupts the program as Esc does in its terminal, so it records the
+  partial reply itself. One that doesn't end in five seconds is killed.
+- **Another program** can't go on with a chat, so a model of the other one is
+  refused. So is a chat whose session the program has deleted: the app keeps no
+  copy to start over from.
+
+The app's own small jobs, like titles, run as a plain model with no tools,
+settings or saved session, since they read text they shouldn't act on: Claude
+Code's Haiku, or Codex's default model when it's the only one.
 
 At startup the API asks both for their models (`src/memory/chatCatalog.ts`).
 It needs only one; a missing one is logged with why, and its models stay out

@@ -11,8 +11,10 @@ const { mockSpawn } = vi.hoisted(() => ({ mockSpawn: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn: mockSpawn }));
 
 import { codex } from "../../src/ai/chat/codex.adapter";
-import { CHAT_INSTRUCTIONS } from "../../src/ai/chat/chatAdapter";
-import type { ChatRunOptions } from "../../src/ai/chat/chatAdapter";
+import {
+  INTERRUPT_GRACE_MS,
+  type ChatRunOptions,
+} from "../../src/ai/chat/chatAdapter";
 
 /** A model in Codex's catalog, as `model/list` describes it. */
 const codexModel = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -47,6 +49,9 @@ function codexServer({
   models = [codexModel("gpt-6", { isDefault: true })],
   account = { type: "chatgpt" } as unknown,
   mcpServers = {} as Record<string, unknown>,
+  /** What resuming or forking a thread fails with. */
+  threadError = undefined as string | undefined,
+  ignoresInterrupt = false,
   /** The rest of the person's config.toml. */
   config = {} as Record<string, unknown>,
   script = (({ emit, complete }) => {
@@ -75,6 +80,27 @@ function codexServer({
         return reply({ config: { ...config, mcp_servers: mcpServers } });
       case "thread/start":
         return reply({ thread: { id: "t1" } });
+      case "thread/resume":
+      case "thread/fork":
+        if (threadError) {
+          return controls.emit({
+            id: message.id,
+            error: { code: -32600, message: threadError },
+          });
+        }
+        return reply({
+          thread: { id: message.method === "thread/fork" ? "t2" : "t1" },
+        });
+      case "turn/interrupt":
+        reply({});
+        if (ignoresInterrupt) return;
+        return controls.emit({
+          method: "turn/completed",
+          params: {
+            threadId: "t1",
+            turn: { status: "interrupted", error: null },
+          },
+        });
       case "turn/start":
         reply({ turn: { id: "u1" } });
         void script({
@@ -114,6 +140,7 @@ function sentTo(
 function options(extra: Partial<ChatRunOptions> = {}): ChatRunOptions {
   return {
     abortSignal: new AbortController().signal,
+    resumeFrom: undefined,
     onText: () => {},
     effort: undefined,
     webSearch: false,
@@ -125,7 +152,7 @@ function options(extra: Partial<ChatRunOptions> = {}): ChatRunOptions {
   };
 }
 
-const HI = [{ role: "user" as const, content: "Hi" }];
+const HI = "Hi";
 
 beforeEach(() => {
   mockSpawn.mockReset();
@@ -248,14 +275,17 @@ describe("codex.chat", () => {
         HI,
         options({ onText: (t) => void pieces.push(t) }),
       ),
-    ).resolves.toBe("Hello");
+    ).resolves.toEqual({
+      text: "Hello",
+      session: { program: "Codex", id: "t1", at: "u1" },
+      interrupted: false,
+    });
 
     expect(pieces).toEqual(["Hel", "lo"]);
     const thread = sentTo(server, "thread/start");
     expect(thread).toEqual({
       model: "gpt-6",
       cwd: homedir(),
-      developerInstructions: CHAT_INSTRUCTIONS,
       config: { web_search: "disabled" },
     });
     // Nothing that decides what it may do: that's their own config's.
@@ -265,21 +295,14 @@ describe("codex.chat", () => {
     expect(server.runs[0]?.options.cwd).toBe(homedir());
   });
 
-  it("hands over the conversation as one message, with the chosen effort", async () => {
+  it("hands over the new message alone, with the chosen effort", async () => {
     const server = codexServer();
 
     await codex.chat(
       "codex/gpt-6",
       [
-        { role: "user", content: "Hi" },
-        { role: "assistant", content: "Hello" },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "Look" },
-            { type: "image", mimeType: "image/png", data: "AAAA" },
-          ],
-        },
+        { type: "text", text: "Look" },
+        { type: "image", mimeType: "image/png", data: "AAAA" },
       ],
       options({ effort: "high", webSearch: true }),
     );
@@ -287,13 +310,8 @@ describe("codex.chat", () => {
     expect(sentTo(server, "turn/start")).toEqual({
       threadId: "t1",
       input: [
-        {
-          type: "text",
-          text: "<user>\nHi\n</user>\n\n<assistant>\nHello\n</assistant>\n\n<user>\nLook",
-          text_elements: [],
-        },
+        { type: "text", text: "Look", text_elements: [] },
         { type: "image", url: "data:image/png;base64,AAAA" },
-        { type: "text", text: "\n</user>", text_elements: [] },
       ],
       effort: "high",
     });
@@ -311,9 +329,11 @@ describe("codex.chat", () => {
       },
     });
 
-    await expect(codex.chat("codex/gpt-6", HI, options())).resolves.toBe(
-      "Checking.\n\nDone.",
-    );
+    await expect(
+      codex.chat("codex/gpt-6", HI, options()),
+    ).resolves.toMatchObject({
+      text: "Checking.\n\nDone.",
+    });
   });
 
   it.each([
@@ -390,6 +410,131 @@ describe("codex.chat", () => {
       ["https://a.example", "A"],
       ["https://b.example", undefined],
     ]);
+  });
+});
+
+describe("codex.chat's session", () => {
+  const point = { program: "Codex", id: "t1", at: "u0" };
+
+  it("goes on with the thread, on the person's own setup", async () => {
+    const server = codexServer();
+
+    await expect(
+      codex.chat(
+        "codex/gpt-6",
+        HI,
+        options({ resumeFrom: { point, branch: false } }),
+      ),
+    ).resolves.toMatchObject({
+      session: { program: "Codex", id: "t1", at: "u1" },
+    });
+
+    expect(sentTo(server, "thread/start")).toBeUndefined();
+    expect(sentTo(server, "thread/resume")).toEqual({
+      threadId: "t1",
+      model: "gpt-6",
+      cwd: homedir(),
+      config: { web_search: "disabled" },
+      excludeTurns: true,
+    });
+    expect(sentTo(server, "turn/start")?.threadId).toBe("t1");
+  });
+
+  it("branches from a turn in it, in a thread of its own", async () => {
+    const server = codexServer();
+
+    await expect(
+      codex.chat(
+        "codex/gpt-6",
+        HI,
+        options({ resumeFrom: { point, branch: true } }),
+      ),
+    ).resolves.toMatchObject({ session: { id: "t2" } });
+
+    expect(sentTo(server, "thread/fork")).toMatchObject({
+      threadId: "t1",
+      lastTurnId: "u0",
+    });
+    expect(sentTo(server, "turn/start")?.threadId).toBe("t2");
+  });
+
+  it.each([true, false])(
+    "says so when Codex no longer has it (branch: %s)",
+    async (branch) => {
+      codexServer({ threadError: "no rollout found for thread id t1" });
+
+      await expect(
+        codex.chat(
+          "codex/gpt-6",
+          HI,
+          options({ resumeFrom: { point, branch } }),
+        ),
+      ).rejects.toThrow("Codex no longer has this chat's session");
+    },
+  );
+
+  it("keeps Codex's own message for anything else", async () => {
+    codexServer({ threadError: "the model is overloaded" });
+
+    await expect(
+      codex.chat(
+        "codex/gpt-6",
+        HI,
+        options({ resumeFrom: { point, branch: false } }),
+      ),
+    ).rejects.toThrow("the model is overloaded");
+  });
+
+  it("interrupts a stopped turn and keeps what Codex recorded", async () => {
+    const stop = new AbortController();
+    const server = codexServer({ script: ({ emit }) => emit(delta("Hel")) });
+
+    await expect(
+      codex.chat(
+        "codex/gpt-6",
+        HI,
+        options({
+          abortSignal: stop.signal,
+          onText: () => stop.abort(new Error("stopped")),
+        }),
+      ),
+    ).resolves.toEqual({
+      text: "Hel",
+      session: { program: "Codex", id: "t1", at: "u1" },
+      interrupted: true,
+    });
+    expect(sentTo(server, "turn/interrupt")).toEqual({
+      threadId: "t1",
+      turnId: "u1",
+    });
+  });
+
+  it("kills a stopped turn that doesn't end in time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const stop = new AbortController();
+      const stopped = vi.fn(() => stop.abort(new Error("stopped")));
+      codexServer({
+        script: ({ emit }) => emit(delta("Hel")),
+        ignoresInterrupt: true,
+      });
+      const failure = codex
+        .chat(
+          "codex/gpt-6",
+          HI,
+          options({ abortSignal: stop.signal, onText: stopped }),
+        )
+        .catch((error: unknown) => error);
+      while (stopped.mock.calls.length === 0) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+
+      await vi.advanceTimersByTimeAsync(INTERRUPT_GRACE_MS);
+
+      expect(await failure).toEqual(new Error("stopped"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

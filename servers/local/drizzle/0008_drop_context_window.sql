@@ -1,0 +1,1 @@
+ALTER TABLE `conversations` DROP COLUMN `context_window_message_count`;

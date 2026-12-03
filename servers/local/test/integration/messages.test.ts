@@ -15,6 +15,7 @@ import {
 } from "../../src/db";
 import { deleteAllRows } from "../helpers/inMemoryDb";
 import { CLAIM_LEASE_MS } from "../../src/data/conversations.data";
+import * as conversations from "../../src/data/conversations.data";
 import * as messages from "../../src/data/messages.data";
 
 const conversationId = randomUUID();
@@ -45,25 +46,104 @@ describe("message order", () => {
       "user",
       "assistant",
     ]);
+  });
+});
 
-    // What the model is handed, newest first so the limit keeps the latest.
-    // The history is as long as the conversation's context window.
-    await db
-      .update(Conversations)
-      .set({ contextWindowMessageCount: 2 })
-      .where(eq(Conversations.id, conversationId));
-    const newestFirst = await messages.findCreateMessageHistory({
-      conversationId,
-      newMessageContentCharCount: 0,
-      newTranscriptUploadIds: [],
-      maximumContextCharCount: 100_000,
-      maximumMessageCount: 2,
-      maximumImageCount: 0,
+describe("findLastReply", () => {
+  const claimToken = randomUUID();
+  const point = (at: string) => ({ program: "Claude Code", id: "s1", at });
+
+  beforeEach(async () => {
+    await deleteAllRows(db);
+    await db.insert(Conversations).values({ id: conversationId });
+  });
+
+  /** A whole turn, claimed and saved as the controller does. */
+  async function turn(
+    content: string,
+    session = point(content) as ReturnType<typeof point> | null,
+  ) {
+    await db.update(Conversations).set({
+      activeTurnClaimToken: claimToken,
+      activeTurnClaimedAt: new Date(),
     });
-    expect(newestFirst.map((message) => message.role)).toEqual([
-      "assistant",
-      "user",
-    ]);
+    await conversations.markSessionMoved(conversationId, claimToken);
+    const id = await messages.persistAndUnclaimChatTurn({
+      conversationId,
+      content,
+      attachmentIds: [],
+      chosenModelId: "sonnet",
+      assistantContent: `re ${content}`,
+      session,
+      claimToken,
+    });
+    // Messages are ordered by the millisecond they were saved in.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return id;
+  }
+
+  const userMessage = async (content: string) =>
+    (await messages.findConversationMessages(conversationId)).find(
+      (message) => message.content === content,
+    )!.id;
+
+  it("finds none before the first reply", async () => {
+    expect(await messages.findLastReply(conversationId)).toBeNull();
+  });
+
+  it("finds the last reply, where the session ends", async () => {
+    await turn("one");
+    await turn("two");
+
+    expect(await messages.findLastReply(conversationId)).toEqual({
+      session: point("two"),
+      atHead: true,
+    });
+  });
+
+  it("isn't where the session ends once a run that's never saved has gone on", async () => {
+    await turn("one");
+    await db.update(Conversations).set({
+      activeTurnClaimToken: claimToken,
+      activeTurnClaimedAt: new Date(),
+    });
+    await conversations.markSessionMoved(conversationId, claimToken);
+
+    expect(await messages.findLastReply(conversationId)).toEqual({
+      session: point("one"),
+      atHead: false,
+    });
+  });
+
+  it("leaves another turn's claim alone", async () => {
+    await turn("one");
+    await conversations.markSessionMoved(conversationId, randomUUID());
+
+    expect(await messages.findLastReply(conversationId)).toMatchObject({
+      atHead: true,
+    });
+  });
+
+  it("finds the reply before an edited message, which the session goes past", async () => {
+    await turn("one");
+    await turn("two");
+    await turn("three");
+
+    expect(
+      await messages.findLastReply(conversationId, await userMessage("two")),
+    ).toEqual({ session: point("one"), atHead: false });
+    expect(
+      await messages.findLastReply(conversationId, await userMessage("one")),
+    ).toBeNull();
+  });
+
+  it("keeps a reply whose session isn't known", async () => {
+    await turn("one", null);
+
+    expect(await messages.findLastReply(conversationId)).toEqual({
+      session: null,
+      atHead: false,
+    });
   });
 });
 
@@ -118,6 +198,7 @@ describe("deleteMessage", () => {
     const result = await messages.deleteMessage(
       conversationId,
       second.questionId,
+      { claimToken: randomUUID() },
     );
 
     expect(result).toEqual({
@@ -148,7 +229,9 @@ describe("deleteMessage", () => {
       .where(eq(Conversations.id, conversationId));
 
     expect(
-      await messages.deleteMessage(conversationId, first.questionId),
+      await messages.deleteMessage(conversationId, first.questionId, {
+        claimToken: randomUUID(),
+      }),
     ).toEqual({ status: "active" });
     expect(await remainingContents()).toEqual(["q1", "a1"]);
   });
@@ -164,7 +247,9 @@ describe("deleteMessage", () => {
       .where(eq(Conversations.id, conversationId));
 
     expect(
-      await messages.deleteMessage(conversationId, first.questionId),
+      await messages.deleteMessage(conversationId, first.questionId, {
+        claimToken: randomUUID(),
+      }),
     ).toMatchObject({ status: "deleted" });
   });
 
@@ -191,6 +276,7 @@ describe("deleteMessage", () => {
 
     expect(
       await messages.deleteMessage(conversationId, first.answerId, {
+        claimToken: randomUUID(),
         onlyRole: "user",
       }),
     ).toEqual({ status: "wrong_role" });
@@ -203,7 +289,9 @@ describe("deleteMessage", () => {
     const first = await turn(1);
 
     expect(
-      await messages.deleteMessage(otherConversationId, first.questionId),
+      await messages.deleteMessage(otherConversationId, first.questionId, {
+        claimToken: randomUUID(),
+      }),
     ).toBeNull();
     expect(await remainingContents()).toEqual(["q1", "a1"]);
   });

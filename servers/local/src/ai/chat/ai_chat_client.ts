@@ -12,7 +12,9 @@ import type {
   ChatAdapter,
   ChatCatalog,
   ChatImage,
-  ChatTurn,
+  ChatReply,
+  NewMessage,
+  ResumeFrom,
 } from "./chatAdapter";
 import { claudeCode } from "./claudeCode.adapter";
 import { codex } from "./codex.adapter";
@@ -25,33 +27,33 @@ import { codex } from "./codex.adapter";
  * both.
  */
 
+export { SessionGoneError } from "./chatAdapter";
 export type {
   ChatImage,
-  ChatTurn,
+  NewMessage,
   PermissionAnswer,
   PermissionRequest,
+  ResumeFrom,
+  SessionPoint,
 } from "./chatAdapter";
 
 const ADAPTERS: readonly ChatAdapter[] = [claudeCode, codex];
 
 /**
- * A user turn, as content parts when it carries images and as a plain string
+ * A new message, as content parts when it carries images and as a plain string
  * otherwise — the array form is noise in every log and test for the text-only
- * turns that are the overwhelming majority.
+ * messages that are the overwhelming majority.
  */
-export function buildUserTurn(
+export function buildMessage(
   content: string,
   images: readonly ChatImage[] = [],
-): ChatTurn {
-  if (images.length === 0) return { role: "user", content };
+): NewMessage {
+  if (images.length === 0) return content;
 
-  return {
-    role: "user",
-    content: [
-      { type: "text", text: content },
-      ...images.map((image) => ({ type: "image" as const, ...image })),
-    ],
-  };
+  return [
+    { type: "text", text: content },
+    ...images.map((image) => ({ type: "image" as const, ...image })),
+  ];
 }
 
 /**
@@ -121,6 +123,11 @@ function adapterFor(model: string): ChatAdapter {
   return adapter;
 }
 
+/** The program that runs `model`, by the name its sessions are kept under. */
+export function programOf(model: string): string {
+  return adapterFor(model).name;
+}
+
 // A chat turn has no time limit, as a coding agent in a terminal has none: a
 // tool can run for as long as it takes, and a prompt can wait for the person.
 // The stop button ends one.
@@ -130,6 +137,8 @@ const TITLE_TIMEOUT_MS = 15 * 1000; // 15 seconds
 const TIDY_TIMEOUT_MS = 20 * 1000; // 20 seconds
 
 type ChatOptions = {
+  /** The session to go on with; a new one when left out. */
+  resumeFrom?: ResumeFrom | undefined;
   onDelta?: ((delta: string) => void | Promise<void>) | undefined;
   /** How hard the model thinks; left to the program when undefined. */
   effort?: ReasoningEffort | undefined;
@@ -143,39 +152,32 @@ type ChatOptions = {
   permissionMode?: PermissionMode | undefined;
   /** What earlier runs in the conversation were allowed for the session. */
   carried?: readonly unknown[] | undefined;
-  /** Ceiling on the whole call. None when left out. */
-  timeoutMs?: number | undefined;
-  /** Ends the call early: the stop button, through the reply registry. */
+  /** Stops the turn: the stop button, through the reply registry. */
   signal?: AbortSignal | undefined;
 };
 
 /**
  * A chat turn on whichever program runs `model`, on the person's own setup of
- * it, resolving with the whole answer.
+ * it, resolving with the whole answer and where it left the session.
  */
 export async function chatAI(
   model: string,
-  messages: ChatTurn[],
+  message: NewMessage,
   opts: ChatOptions = {},
-): Promise<string> {
-  const adapter = adapterFor(model);
-
-  return withTimeout(
-    { timeoutMs: opts.timeoutMs, signal: opts.signal },
-    ({ abortSignal }) =>
-      adapter.chat(model, messages, {
-        abortSignal,
-        onText: async (text) => {
-          await opts.onDelta?.(text);
-        },
-        effort: opts.effort,
-        webSearch: opts.webSearch ?? false,
-        onSource: opts.onSource ?? (() => {}),
-        askPermission: opts.askPermission,
-        permissionMode: opts.permissionMode,
-        carried: opts.carried ?? [],
-      }),
-  );
+): Promise<ChatReply> {
+  return adapterFor(model).chat(model, message, {
+    abortSignal: opts.signal ?? new AbortController().signal,
+    resumeFrom: opts.resumeFrom,
+    onText: async (text) => {
+      await opts.onDelta?.(text);
+    },
+    effort: opts.effort,
+    webSearch: opts.webSearch ?? false,
+    onSource: opts.onSource ?? (() => {}),
+    askPermission: opts.askPermission,
+    permissionMode: opts.permissionMode,
+    carried: opts.carried ?? [],
+  });
 }
 
 const MAX_TITLE_INPUT_CHARS = 12_000;

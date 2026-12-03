@@ -7,11 +7,12 @@ const { mockSpawn } = vi.hoisted(() => ({ mockSpawn: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn: mockSpawn }));
 
 import {
-  buildUserTurn,
+  buildMessage,
   chatAI,
   chatImageInput,
   generateTitle,
 } from "../../src/ai/chat/ai_chat_client";
+import { INTERRUPT_GRACE_MS } from "../../src/ai/chat/chatAdapter";
 import { claudeCode } from "../../src/ai/chat/claudeCode.adapter";
 
 /** Claude Code's quick model, as its catalog names it for the app's own jobs. */
@@ -104,8 +105,8 @@ describe("permission prompts", () => {
     const askPermission = vi.fn().mockResolvedValue({ decision: "allow" });
 
     await expect(
-      chatAI("sonnet", [{ role: "user", content: "Hi" }], { askPermission }),
-    ).resolves.toBe("Made it.");
+      chatAI("sonnet", "Hi", { askPermission }),
+    ).resolves.toMatchObject({ text: "Made it." });
 
     expect(askPermission).toHaveBeenCalledWith(
       {
@@ -141,7 +142,7 @@ describe("permission prompts", () => {
     mockSpawn.mockImplementation(
       fakeProcess([{ afterMs: 10, line: resultLine("Hi") }]),
     );
-    const reply = chatAI("sonnet", [{ role: "user", content: "Hi" }], {
+    const reply = chatAI("sonnet", "Hi", {
       askPermission: vi.fn(),
     });
 
@@ -165,7 +166,7 @@ describe("permission prompts", () => {
       ]),
     );
 
-    await chatAI("sonnet", [{ role: "user", content: "Hi" }], {
+    await chatAI("sonnet", "Hi", {
       askPermission: vi.fn(),
     });
 
@@ -187,7 +188,7 @@ describe("permission prompts", () => {
       ]),
     );
 
-    await chatAI("sonnet", [{ role: "user", content: "Hi" }], {
+    await chatAI("sonnet", "Hi", {
       askPermission: (_request, abortSignal) => {
         signal = abortSignal;
         return new Promise(() => {});
@@ -201,7 +202,7 @@ describe("permission prompts", () => {
   it("starts in the mode the person picked", async () => {
     mockSpawn.mockImplementation(answers("Hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "Hi" }], {
+    await chatAI("sonnet", "Hi", {
       askPermission: vi.fn(),
       permissionMode: "bypassPermissions",
     });
@@ -214,7 +215,7 @@ describe("permission prompts", () => {
   it("lays the conversation's grants over the person's settings", async () => {
     mockSpawn.mockImplementation(answers("Hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "Hi" }], {
+    await chatAI("sonnet", "Hi", {
       askPermission: vi.fn(),
       carried: [
         {
@@ -239,7 +240,7 @@ describe("permission prompts", () => {
   it("carries on in a mode an earlier run was let switch to", async () => {
     mockSpawn.mockImplementation(answers("Hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "Hi" }], {
+    await chatAI("sonnet", "Hi", {
       askPermission: vi.fn(),
       carried: [
         { type: "setMode", mode: "acceptEdits", destination: "session" },
@@ -253,7 +254,7 @@ describe("permission prompts", () => {
   it("starts in the person's pick over a carried mode", async () => {
     mockSpawn.mockImplementation(answers("Hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "Hi" }], {
+    await chatAI("sonnet", "Hi", {
       askPermission: vi.fn(),
       permissionMode: "bypassPermissions",
       carried: [
@@ -299,7 +300,7 @@ describe("permission prompts", () => {
           ? { decision, message: "The person declined this." }
           : { decision },
       );
-    await chatAI("sonnet", [{ role: "user", content: "Hi" }], {
+    await chatAI("sonnet", "Hi", {
       askPermission,
     });
     return {
@@ -423,7 +424,7 @@ describe("permission prompts", () => {
   it("leaves a run nobody can answer for alone", async () => {
     mockSpawn.mockImplementation(answers("Hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "Hi" }]);
+    await chatAI("sonnet", "Hi");
 
     expect(runOf().args).not.toContain("--permission-prompt-tool");
     expect(runOf().child.stdin.writableEnded).toBe(true);
@@ -665,22 +666,16 @@ describe("chatImageInput", () => {
 
 const PNG = { mimeType: "image/png", data: "cGl4ZWxz" };
 
-describe("buildUserTurn", () => {
-  it("keeps a turn without images a plain string", () => {
-    expect(buildUserTurn("Hi there")).toEqual({
-      role: "user",
-      content: "Hi there",
-    });
+describe("buildMessage", () => {
+  it("keeps a message without images a plain string", () => {
+    expect(buildMessage("Hi there")).toBe("Hi there");
   });
 
   it("puts the text first, then one part per image", () => {
-    expect(buildUserTurn("What is this?", [PNG])).toEqual({
-      role: "user",
-      content: [
-        { type: "text", text: "What is this?" },
-        { type: "image", ...PNG },
-      ],
-    });
+    expect(buildMessage("What is this?", [PNG])).toEqual([
+      { type: "text", text: "What is this?" },
+      { type: "image", ...PNG },
+    ]);
   });
 });
 
@@ -688,9 +683,7 @@ describe("chatAI", () => {
   it("runs a turn on the person's own setup, changing nothing about it", async () => {
     mockSpawn.mockImplementation(answers("hi"));
 
-    expect(await chatAI("sonnet", [{ role: "user", content: "yo" }])).toBe(
-      "hi",
-    );
+    expect(await chatAI("sonnet", "yo")).toMatchObject({ text: "hi" });
 
     const { command, args } = runOf();
     expect(command).toBe("claude");
@@ -699,8 +692,10 @@ describe("chatAI", () => {
     expect(valueOf(args, "--input-format")).toBe("stream-json");
     expect(valueOf(args, "--output-format")).toBe("stream-json");
     expect(args).toContain("--include-partial-messages");
-    expect(valueOf(args, "--append-system-prompt")).toContain("<user>");
     for (const flag of [
+      "--append-system-prompt",
+      "--resume",
+      "--fork-session",
       "--system-prompt",
       "--tools",
       "--setting-sources",
@@ -716,7 +711,7 @@ describe("chatAI", () => {
   it("runs from the home folder, as a terminal opens", async () => {
     mockSpawn.mockImplementation(answers("hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "yo" }]);
+    await chatAI("sonnet", "yo");
 
     expect(runOf().options.cwd).toBe(homedir());
   });
@@ -728,7 +723,7 @@ describe("chatAI", () => {
     vi.stubEnv("PORT", "47821");
     vi.stubEnv("SOMETHING_OF_THEIRS", "kept");
 
-    await chatAI("sonnet", [{ role: "user", content: "yo" }]);
+    await chatAI("sonnet", "yo");
     vi.unstubAllEnvs();
 
     const { env } = runOf().options;
@@ -755,7 +750,7 @@ describe("chatAI", () => {
       ]),
     );
 
-    const answer = await chatAI("sonnet", [{ role: "user", content: "yo" }], {
+    const { text: answer } = await chatAI("sonnet", "yo", {
       onDelta: (delta) => {
         deltas.push(delta);
       },
@@ -776,36 +771,139 @@ describe("chatAI", () => {
       ]),
     );
 
-    expect(await chatAI("sonnet", [{ role: "user", content: "yo" }])).toBe(
-      "hi",
-    );
+    expect(await chatAI("sonnet", "yo")).toMatchObject({ text: "hi" });
   });
 
-  it("hands over the whole conversation as one message, images in place", async () => {
+  it("hands over the new message alone, its image in place", async () => {
     mockSpawn.mockImplementation(answers("A red square."));
 
-    await chatAI("sonnet", [
-      buildUserTurn("What is this?", [PNG]),
-      { role: "assistant", content: "A square." },
-      { role: "user", content: "What color?" },
-    ]);
+    await chatAI("sonnet", buildMessage("What is this?", [PNG]));
 
-    expect(messageOf()).toEqual({
+    const [prompt] = runOf().child.input().trim().split("\n");
+    expect(JSON.parse(prompt as string)).toEqual({
       type: "user",
       message: {
         role: "user",
         content: [
-          { type: "text", text: "<user>\nWhat is this?" },
+          { type: "text", text: "What is this?" },
           {
             type: "image",
             source: { type: "base64", media_type: "image/png", data: PNG.data },
           },
-          {
-            type: "text",
-            text: "\n</user>\n\n<assistant>\nA square.\n</assistant>\n\n<user>\nWhat color?\n</user>",
-          },
         ],
       },
+    });
+  });
+
+  describe("the session", () => {
+    const point = { program: "Claude Code", id: "s1", at: "m1" };
+    const assistantLine = (
+      uuid: string,
+      parent: string | null = null,
+    ): Line => ({
+      type: "assistant",
+      uuid,
+      session_id: "s1",
+      parent_tool_use_id: parent,
+    });
+
+    it("says where the reply left it, leaving subagents' messages out", async () => {
+      mockSpawn.mockImplementation(
+        fakeProcess([
+          { line: assistantLine("m1") },
+          { line: assistantLine("m2") },
+          { line: assistantLine("sub", "tool-1") },
+          { line: textLine("hi") },
+          { line: resultLine("hi") },
+        ]),
+      );
+
+      expect(await chatAI("sonnet", "yo")).toEqual({
+        text: "hi",
+        session: { ...point, at: "m2" },
+        interrupted: false,
+      });
+    });
+
+    it("goes on with it", async () => {
+      mockSpawn.mockImplementation(answers("hi"));
+
+      await chatAI("sonnet", "yo", { resumeFrom: { point, branch: false } });
+
+      const { args } = runOf();
+      expect(valueOf(args, "--resume")).toBe("s1");
+      expect(args).not.toContain("--fork-session");
+      expect(args).not.toContain("--resume-session-at");
+    });
+
+    it("branches from a point in it", async () => {
+      mockSpawn.mockImplementation(answers("hi"));
+
+      await chatAI("sonnet", "yo", { resumeFrom: { point, branch: true } });
+
+      const { args } = runOf();
+      expect(valueOf(args, "--resume")).toBe("s1");
+      expect(valueOf(args, "--resume-session-at")).toBe("m1");
+      expect(args).toContain("--fork-session");
+    });
+
+    it("says so when Claude Code no longer has it", async () => {
+      mockSpawn.mockImplementation(
+        fakeProcess([{ line: resultLine("", true) }], {
+          code: 1,
+          stderr: "No conversation found with session ID: s1\n",
+        }),
+      );
+
+      await expect(
+        chatAI("sonnet", "yo", { resumeFrom: { point, branch: false } }),
+      ).rejects.toThrow("Claude Code no longer has this chat's session");
+    });
+
+    it("interrupts a stopped run and keeps what Claude Code recorded", async () => {
+      const stop = new AbortController();
+      mockSpawn.mockImplementation(
+        fakeProcess(
+          [
+            { line: textLine("Hel") },
+            { afterMs: 20, line: assistantLine("m1") },
+            { line: resultLine("", true) },
+          ],
+          { code: 1 },
+        ),
+      );
+
+      const reply = await chatAI("sonnet", "yo", {
+        signal: stop.signal,
+        onDelta: () => stop.abort(new Error("stopped")),
+      });
+
+      expect(reply).toEqual({ text: "Hel", session: point, interrupted: true });
+      expect(runOf().child.input()).toContain('"subtype":"interrupt"');
+    });
+
+    it("kills a stopped run that doesn't end in time", async () => {
+      vi.useFakeTimers();
+      try {
+        const stop = new AbortController();
+        mockSpawn.mockImplementation(
+          fakeProcess([{ line: textLine("Hel") }], { end: false }),
+        );
+        const outcome = track(
+          chatAI("sonnet", "yo", {
+            signal: stop.signal,
+            onDelta: () => stop.abort(new Error("stopped")),
+          }),
+        );
+
+        await vi.advanceTimersByTimeAsync(INTERRUPT_GRACE_MS - 1);
+        expect(outcome.settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(runOf().child.kill).toHaveBeenCalled();
+        expect(outcome.value).toEqual(new Error("stopped"));
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
@@ -821,7 +919,7 @@ describe("chatAI", () => {
       ]),
     );
 
-    const answer = await chatAI("sonnet", [{ role: "user", content: "yo" }], {
+    const { text: answer } = await chatAI("sonnet", "yo", {
       onDelta: (delta) => {
         deltas.push(delta);
       },
@@ -834,8 +932,8 @@ describe("chatAI", () => {
   it("allows or refuses web search as the person picked", async () => {
     mockSpawn.mockImplementation(answers("hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "yo" }]);
-    await chatAI("sonnet", [{ role: "user", content: "yo" }], {
+    await chatAI("sonnet", "yo");
+    await chatAI("sonnet", "yo", {
       webSearch: true,
     });
 
@@ -873,7 +971,7 @@ describe("chatAI", () => {
       ]),
     );
 
-    const answer = await chatAI("sonnet", [{ role: "user", content: "yo" }], {
+    const { text: answer } = await chatAI("sonnet", "yo", {
       webSearch: true,
       onSource: (url, title) => pages.push([url, title]),
     });
@@ -888,8 +986,8 @@ describe("chatAI", () => {
   it("leaves the effort to Claude Code unless told one", async () => {
     mockSpawn.mockImplementation(answers("hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "yo" }]);
-    await chatAI("sonnet", [{ role: "user", content: "yo" }], {
+    await chatAI("sonnet", "yo");
+    await chatAI("sonnet", "yo", {
       effort: "xhigh",
     });
 
@@ -902,7 +1000,7 @@ describe("chatAI", () => {
   it("turns thinking off at no effort, which Claude Code has no level for", async () => {
     mockSpawn.mockImplementation(answers("hi"));
 
-    await chatAI("sonnet", [{ role: "user", content: "yo" }], {
+    await chatAI("sonnet", "yo", {
       effort: "none",
     });
 
@@ -918,9 +1016,9 @@ describe("chatAI", () => {
       ),
     );
 
-    await expect(
-      chatAI("sonnet", [{ role: "user", content: "yo" }]),
-    ).rejects.toThrow("There's an issue with the model.");
+    await expect(chatAI("sonnet", "yo")).rejects.toThrow(
+      "There's an issue with the model.",
+    );
   });
 
   it("fails with what claude printed when it exits without an answer", async () => {
@@ -931,9 +1029,7 @@ describe("chatAI", () => {
       }),
     );
 
-    await expect(
-      chatAI("sonnet", [{ role: "user", content: "yo" }]),
-    ).rejects.toThrow("Not logged in");
+    await expect(chatAI("sonnet", "yo")).rejects.toThrow("Not logged in");
   });
 
   it("stops the run when the caller stops reading", async () => {
@@ -942,7 +1038,7 @@ describe("chatAI", () => {
     );
 
     await expect(
-      chatAI("sonnet", [{ role: "user", content: "yo" }], {
+      chatAI("sonnet", "yo", {
         onDelta: () => {
           throw new Error("client gone");
         },
@@ -984,13 +1080,15 @@ describe("chatAI timeouts", () => {
       ]),
     );
     const outcome = track(
-      chatAI("sonnet", [{ role: "user", content: "yo" }], {
+      chatAI("sonnet", "yo", {
         onDelta: () => {},
       }),
     );
 
     await vi.advanceTimersByTimeAsync(31 * 60_000);
-    expect(outcome.value).toBe("Starting the build. Done.");
+    expect(outcome.value).toMatchObject({
+      text: "Starting the build. Done.",
+    });
   });
 
   it("gives up on a title that never arrives", async () => {
