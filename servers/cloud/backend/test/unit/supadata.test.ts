@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockTranscript } = vi.hoisted(() => ({ mockTranscript: vi.fn() }));
+const { mockTranscript, logLines } = vi.hoisted(() => {
+  // The lines the real logger writes. It takes hold of the console when it's
+  // first imported, so the console is replaced before anything is.
+  const logLines: string[] = [];
+  console.error = (line: string) => void logLines.push(line);
+  console.warn = (line: string) => void logLines.push(line);
+  return { mockTranscript: vi.fn(), logLines };
+});
 
 vi.mock("@supadata/js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@supadata/js")>();
@@ -27,6 +34,7 @@ const refusal = (error: SupadataError["error"]) =>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout"] });
   mockTranscript.mockReset();
+  logLines.length = 0;
 });
 
 /** Runs the fetch to its end, through any waits between retries. */
@@ -173,5 +181,76 @@ describe("fetchCaptions", () => {
     expect(await fetchCaptions()).toEqual({
       error: new CaptionsError(CAPTIONS_MESSAGES.unavailable),
     });
+  });
+});
+
+/**
+ * These lines are the only record of why a YouTube job failed. The logger
+ * takes the error before the context, and an object in the error's place is
+ * written as "[object Object]".
+ */
+describe("what a failed fetch leaves in the log", () => {
+  const logged = (message: string) =>
+    logLines.filter((line) => line.includes(message));
+
+  it("names the video, Supadata's code and its reason when it gives up", async () => {
+    mockTranscript.mockRejectedValue(
+      new SupadataError({
+        error: "unauthorized",
+        message: "Invalid API key",
+        details: "The key was revoked",
+      }),
+    );
+
+    await fetchCaptions();
+
+    const [line] = logged("Supadata failed");
+    expect(line).toContain(`"url":"${URL}"`);
+    expect(line).toContain('"code":"unauthorized"');
+    expect(line).toContain('"details":"The key was revoked"');
+    expect(line).toContain('"message":"Invalid API key"');
+  });
+
+  it.each([
+    ["upgrade-required", "Supadata credits are used up"],
+    ["limit-exceeded", "Supadata still refused after retries"],
+  ] as const)("names the video and the code for %s", async (code, message) => {
+    mockTranscript.mockRejectedValue(refusal(code));
+
+    await fetchCaptions();
+
+    const [line] = logged(message);
+    expect(line).toContain(`"url":"${URL}"`);
+    expect(line).toContain(`"code":"${code}"`);
+  });
+
+  it("says why each retry was needed", async () => {
+    mockTranscript.mockRejectedValue(new TypeError("fetch failed"));
+
+    await fetchCaptions();
+
+    const retries = logged("Supadata failed, retrying");
+    expect(retries).toHaveLength(4);
+    expect(retries[0]).toContain(`"url":"${URL}"`);
+    expect(retries[0]).toContain('"error":"fetch failed"');
+  });
+
+  it("names the video for an answer that isn't captions", async () => {
+    mockTranscript.mockResolvedValue({ jobId: "job_1" });
+
+    await fetchCaptions();
+
+    const [line] = logged("Supadata started a job");
+    expect(line).toContain(`"url":"${URL}"`);
+    expect(line).toContain('"jobId":"job_1"');
+  });
+
+  it("never writes an object where its text should be", async () => {
+    mockTranscript.mockRejectedValue(refusal("internal-error"));
+
+    await fetchCaptions();
+
+    expect(logLines.length).toBeGreaterThan(0);
+    expect(logLines.join("\n")).not.toContain("[object Object]");
   });
 });

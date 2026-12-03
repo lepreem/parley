@@ -26,6 +26,9 @@ function historyRow(
     signedUrlExpiresAt: string | null;
     transcriptAudioUploadId: string | null;
     transcriptContent: string | null;
+    fileName: string | null;
+    transcriptSource: "audio" | "video" | "youtube" | null;
+    youtubeVideoId: string | null;
     pages: { url: string; title: string; content: string }[] | null;
   }> = {},
 ) {
@@ -41,6 +44,9 @@ function historyRow(
     pages: null,
     transcriptAudioUploadId: null,
     transcriptContent: null,
+    fileName: null,
+    transcriptSource: null,
+    youtubeVideoId: null,
     ...partial,
   };
 }
@@ -64,6 +70,8 @@ describe("findContextHistory", () => {
         attachmentKind: "audio",
         transcriptAudioUploadId: "audio-1",
         transcriptContent: "First transcript",
+        fileName: "talk.mp3",
+        transcriptSource: "audio",
       }),
       historyRow({
         content: null,
@@ -71,6 +79,9 @@ describe("findContextHistory", () => {
         attachmentKind: "audio",
         transcriptAudioUploadId: "audio-2",
         transcriptContent: "Second transcript",
+        fileName: "Me at the zoo",
+        transcriptSource: "youtube",
+        youtubeVideoId: "jNQXAC9IVRw",
       }),
       historyRow({
         content: null,
@@ -103,8 +114,20 @@ describe("findContextHistory", () => {
         content: "Question",
         createdAt,
         transcripts: [
-          { audioUploadId: "audio-1", content: "First transcript" },
-          { audioUploadId: "audio-2", content: "Second transcript" },
+          {
+            audioUploadId: "audio-1",
+            content: "First transcript",
+            label: { name: "talk.mp3", source: "audio", youtubeVideoId: null },
+          },
+          {
+            audioUploadId: "audio-2",
+            content: "Second transcript",
+            label: {
+              name: "Me at the zoo",
+              source: "youtube",
+              youtubeVideoId: "jNQXAC9IVRw",
+            },
+          },
         ],
         pages: [],
         images: [
@@ -144,6 +167,8 @@ describe("findContextHistory", () => {
         attachmentId: "audio-1",
         attachmentKind: "audio",
         transcriptAudioUploadId: "audio-1",
+        fileName: "talk.mp3",
+        transcriptSource: "audio",
       }),
     ]);
 
@@ -165,7 +190,11 @@ describe("findContextHistory", () => {
       "Known question",
     ]);
     expect(history[1].transcripts).toEqual([
-      { audioUploadId: "audio-1", content: "Known transcript" },
+      {
+        audioUploadId: "audio-1",
+        content: "Known transcript",
+        label: { name: "talk.mp3", source: "audio", youtubeVideoId: null },
+      },
     ]);
     const query = new PgDialect().sqlToQuery(mockExecute.mock.calls[0][0]);
     expect(query.params).toContain('{"message-1","message-2"}');

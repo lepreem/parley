@@ -134,6 +134,8 @@ describe("handleTranscribeJob", () => {
         audioUploadId,
         { segments: transcribed, language: "de", fromCaptions: false },
         claimToken,
+        // A file keeps the name it came with.
+        undefined,
       );
     });
 

@@ -7,19 +7,28 @@ import * as auth from "../auth";
 import * as guest from "../guest";
 import {
   clearAuthCookies,
+  clearSignInCookie,
+  COOKIE_KEYS,
+  readSignInCookie,
   setAuthCookies,
   setGuestCookie,
+  setSignInCookie,
 } from "../cookies/session";
 import { authed, verifySessionToken } from "../middleware/auth.middleware";
 
-import { COOKIE_KEYS } from "../cookies/session";
 import * as data from "../data";
 import { logger } from "@parley/server-kit/runtime/logger";
 
 const log = logger.child({ controller: "auth" });
 
+/**
+ * Sends the browser to WorkOS to sign in, leaving it the cookie its callback
+ * will be checked against.
+ */
 export async function handleLogin(c: Context) {
-  return c.redirect(auth.signInUrl());
+  const { url, state, codeVerifier } = await auth.startSignIn();
+  setSignInCookie(c, { state, codeVerifier });
+  return c.redirect(url);
 }
 
 /** When an access token expires, as the auth responses report it. */
@@ -136,11 +145,45 @@ export async function handleLogout(c: Context) {
   return c.json(null, 200);
 }
 
+/**
+ * Back to the client, which tells the person to try again. A callback is a
+ * page someone lands on, so it never answers with JSON.
+ */
+function signInFailed(c: Context, reason: string) {
+  log.warn("Refused a sign-in callback", { reason });
+  const url = new URL(getEnv().CLIENT_URL);
+  url.searchParams.set("sign_in", "failed");
+  return c.redirect(url.toString());
+}
+
+/**
+ * Where WorkOS returns the browser once someone has signed in. Only the
+ * browser that started the sign-in can finish it: the `state` has to match
+ * the cookie /auth/login left, and WorkOS wants that cookie's verifier for
+ * the code. Without the check, a callback link sent to someone else would sign
+ * them in to the sender's account and move their guest chats into it.
+ *
+ * The cookie is spent either way, like the code.
+ */
 export async function handleCallback(c: Context) {
   const code = c.req.query("code");
-  if (!code) return c.json({ message: "code required" }, 400);
+  const signIn = readSignInCookie(c);
+  clearSignInCookie(c);
 
-  const { userId, accessToken, refreshToken } = await auth.finishSignIn(code);
+  // WorkOS returns here without a code when the sign-in was cancelled.
+  if (!code) return signInFailed(c, "no code");
+  if (!signIn) return signInFailed(c, "no sign-in in progress");
+  if (c.req.query("state") !== signIn.state)
+    return signInFailed(c, "state mismatch");
+
+  let session: Awaited<ReturnType<typeof auth.finishSignIn>>;
+  try {
+    session = await auth.finishSignIn(code, signIn.codeVerifier);
+  } catch (error) {
+    if (!(error instanceof auth.SignInRefused)) throw error;
+    return signInFailed(c, "WorkOS refused the code");
+  }
+  const { userId, accessToken, refreshToken } = session;
 
   await data.users.ensureUser(userId);
   await guest.moveToAccount(getCookie(c, COOKIE_KEYS.session), userId);

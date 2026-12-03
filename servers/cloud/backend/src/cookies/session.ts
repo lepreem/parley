@@ -1,11 +1,13 @@
 import type { Context } from "hono";
-import { deleteCookie, setCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
 import { getEnv } from "../env";
 
 export const COOKIE_KEYS = {
   session: "session",
   refresh: "refresh",
   caddyRoute: "caddy_route",
+  signIn: "sign_in",
 } as const;
 
 /**
@@ -109,4 +111,53 @@ export function clearAuthCookies(c: Context): void {
   for (const { name, path } of Object.values(AUTH_COOKIES)) {
     deleteCookie(c, name, sessionCookieOptions(path));
   }
+}
+
+/**
+ * What a sign-in in progress leaves in the browser that started it: the
+ * `state` WorkOS hands back on the callback, and the PKCE verifier WorkOS
+ * wants before it trades the callback's code for a session. A callback link
+ * opened in any other browser has neither, so it signs nobody in.
+ */
+const signInSchema = z.object({
+  state: z.string().min(1),
+  codeVerifier: z.string().min(1),
+});
+
+type SignIn = z.infer<typeof signInSchema>;
+
+/** Only the callback reads it. */
+const SIGN_IN_COOKIE_PATH = "/auth/callback";
+
+/** How long someone has to finish signing in at WorkOS. */
+const SIGN_IN_SECONDS = 10 * 60;
+
+/**
+ * `Lax` still sends it on the callback: WorkOS returns the browser with a
+ * top-level GET, which is what `Lax` lets through from another site.
+ */
+export function setSignInCookie(c: Context, signIn: SignIn): void {
+  setCookie(c, COOKIE_KEYS.signIn, JSON.stringify(signIn), {
+    ...sessionCookieOptions(SIGN_IN_COOKIE_PATH),
+    maxAge: SIGN_IN_SECONDS,
+  });
+}
+
+/** Null when this browser has no sign-in in progress. */
+export function readSignInCookie(c: Context): SignIn | null {
+  const value = getCookie(c, COOKIE_KEYS.signIn);
+  if (!value) return null;
+  try {
+    return signInSchema.parse(JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
+
+export function clearSignInCookie(c: Context): void {
+  deleteCookie(
+    c,
+    COOKIE_KEYS.signIn,
+    sessionCookieOptions(SIGN_IN_COOKIE_PATH),
+  );
 }

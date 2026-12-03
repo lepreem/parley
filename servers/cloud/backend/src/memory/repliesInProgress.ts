@@ -20,3 +20,5 @@ export const find = (userId: string, conversationId: string) =>
 
 export const stop = (userId: string, conversationId: string) =>
   byKey.stop(keyOf(userId, conversationId));
+
+export const { stopAllAfter, whenIdle } = byKey;

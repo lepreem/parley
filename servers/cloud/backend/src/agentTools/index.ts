@@ -70,12 +70,8 @@ export type Turn = {
   conversationId: string;
   /** Hears of each call to an offered tool as it starts. */
   onCall: (name: string) => void;
-  /**
-   * Hears of each call to an async tool whose work started, for the reply to
-   * save. Without it, async tools aren't offered: a reply to a background
-   * tool's result doesn't start more.
-   */
-  onAsyncStarted?: (call: StartedAsyncCall) => void;
+  /** Hears of each call to an async tool whose work started, for the reply to save. */
+  onAsyncStarted: (call: StartedAsyncCall) => void;
 };
 
 /** The tools for one turn; none before install(). */
@@ -88,9 +84,7 @@ export function forTurn({
   const current = installed;
   if (!current) return { definitions: [], instructions: "", run: notInstalled };
 
-  const definitions = definitionsFor(current.tools, user.tier, {
-    async: onAsyncStarted !== undefined,
-  });
+  const definitions = definitionsFor(current.tools, user.tier);
   const offered = new Set(definitions.map((definition) => definition.name));
   return {
     definitions,
@@ -113,7 +107,7 @@ export function forTurn({
         user,
         signal,
       );
-      if (!tool.async || !onAsyncStarted) return output;
+      if (!tool.async) return output;
 
       const resourceId = startedWorkId(output, tool.async.idFrom);
       // Turned away, or an answer without the id: nothing is under way.

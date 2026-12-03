@@ -12,7 +12,7 @@ import {
   type TranscriptOrJobId,
 } from "@supadata/js";
 import type { TranscriptSegment } from "@parley/server-kit/transcription/transcript";
-import { logger } from "@parley/server-kit/runtime/logger";
+import { logger, messageOf } from "@parley/server-kit/runtime/logger";
 import { getEnv } from "../env";
 import { CAPTIONS_MESSAGES, CaptionsError } from "./errors";
 
@@ -75,6 +75,17 @@ function isTransient(error: unknown): boolean {
   return true;
 }
 
+/**
+ * What a log line says about a failed fetch besides the error: the video,
+ * and Supadata's own code and details, which an Error's message and stack
+ * leave out.
+ */
+function failureContext(url: string, error: unknown) {
+  return error instanceof SupadataError
+    ? { url, code: error.error, details: error.details }
+    : { url };
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function getTranscript(url: string): Promise<TranscriptOrJobId> {
@@ -94,7 +105,12 @@ async function getTranscript(url: string): Promise<TranscriptOrJobId> {
       );
     } catch (error) {
       if (attempt >= ATTEMPTS || !isTransient(error)) throw error;
-      log.warn("Supadata failed, retrying", { attempt, url, error });
+      log.warn("Supadata failed, retrying", {
+        attempt,
+        ...failureContext(url, error),
+        // An Error in a log's context is written as {}.
+        error: messageOf(error),
+      });
       await sleep(RETRY_BACKOFF_MS * attempt + Math.random() * 1_000);
     }
   }
@@ -132,26 +148,37 @@ export async function fetchCaptions(
       }
       // Untested, since no account here has run out: the plan wants upgrading.
       if (error.error === "upgrade-required") {
-        log.error("Supadata credits are used up", { url, error });
+        log.error(
+          "Supadata credits are used up",
+          error,
+          failureContext(url, error),
+        );
         throw new CaptionsError(CAPTIONS_MESSAGES.usedUp);
       }
       if (error.error === "limit-exceeded") {
-        log.error("Supadata still refused after retries", { url, error });
+        log.error(
+          "Supadata still refused after retries",
+          error,
+          failureContext(url, error),
+        );
         throw new CaptionsError(CAPTIONS_MESSAGES.busy);
       }
     }
-    log.error("Supadata failed", { url, error });
+    log.error("Supadata failed", error, failureContext(url, error));
     throw new CaptionsError(CAPTIONS_MESSAGES.unavailable);
   }
 
   if ("jobId" in answer) {
     // A transcription Supadata runs itself, which "native" should never start.
-    log.error("Supadata started a job", { url, jobId: answer.jobId });
+    log.error("Supadata started a job", undefined, {
+      url,
+      jobId: answer.jobId,
+    });
     throw new CaptionsError(CAPTIONS_MESSAGES.unavailable);
   }
   const { content, lang } = answer;
   if (!Array.isArray(content)) {
-    log.error("Supadata sent no caption lines", { url });
+    log.error("Supadata sent no caption lines", undefined, { url });
     throw new CaptionsError(CAPTIONS_MESSAGES.unavailable);
   }
   if (isMadeUp(content)) {

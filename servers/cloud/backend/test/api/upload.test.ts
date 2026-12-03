@@ -50,6 +50,7 @@ vi.mock("../../src/db", async () => ({
         from: () => query,
         innerJoin: () => query,
         where: () => query,
+        orderBy: () => query,
         limit: async () => mockSelectRows(),
       };
       return query;
@@ -733,7 +734,10 @@ describe("POST /upload/youtube", () => {
       fromCaptions: true,
       charCount: 31,
     };
-    mockSelectRows.mockReturnValue([transcript]);
+    // The person has no job for it; someone else has its transcript.
+    mockSelectRows
+      .mockReturnValueOnce([])
+      .mockReturnValueOnce([{ name: "Rick Astley Song", transcript }]);
 
     const res = await postJson("/upload/youtube", {
       youtubeUrl: `https://m.youtube.com/watch?v=${VIDEO_ID}&t=12`,
@@ -742,7 +746,14 @@ describe("POST /upload/youtube", () => {
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { audioUploadId: string };
-    // The job starts out completed, with its own copy of the transcript.
+    // The job starts out completed, with its own copy of the transcript and
+    // the name it was given.
+    expect(mockValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attachmentId: body.audioUploadId,
+        fileName: "Rick Astley Song",
+      }),
+    );
     expect(mockValues).toHaveBeenCalledWith(
       expect.objectContaining({
         audioUploadId: body.audioUploadId,
@@ -758,5 +769,20 @@ describe("POST /upload/youtube", () => {
     // Nothing is fetched.
     expect(mockSendEvent).not.toHaveBeenCalled();
     expect(ledger.recordConfirmedObjects).not.toHaveBeenCalled();
+  });
+
+  it("hands back the source the person already has for the video", async () => {
+    mockSelectRows.mockReturnValueOnce([{ audioUploadId: "their-own-job" }]);
+
+    const res = await postJson("/upload/youtube", {
+      youtubeUrl: `https://www.youtube.com/watch?v=${VIDEO_ID}`,
+      useCaptionsIfAvailable: true,
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ audioUploadId: "their-own-job" });
+    // No second job, and nothing fetched.
+    expect(mockValues).not.toHaveBeenCalled();
+    expect(mockSendEvent).not.toHaveBeenCalled();
   });
 });

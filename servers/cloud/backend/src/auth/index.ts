@@ -4,6 +4,7 @@
  * this folder nothing knows that. Guests' sessions are src/guest's.
  */
 
-export { ping, signInUrl, finishSignIn, endSession } from "./workos";
+export { ping, startSignIn, endSession } from "./workos";
+export { finishSignIn, SignInRefused } from "./finishSignIn";
 export { verify, readExpiry } from "./accessToken";
 export { refresh, RefreshRefused } from "./refreshSession";

@@ -1,7 +1,11 @@
+import { chat } from "../ai";
 import * as data from "../data";
 import { logger } from "@parley/server-kit/runtime/logger";
 import * as mq from "../message-queue";
-import type { TranscriptSegment } from "@parley/server-kit/transcription/transcript";
+import {
+  transcriptText,
+  type TranscriptSegment,
+} from "@parley/server-kit/transcription/transcript";
 import type { UploadId } from "@parley/server-kit/ids";
 import { announceJobFinished } from "./audioJobWork";
 import * as jobCancellation from "@parley/server-kit/transcription/jobCancellation";
@@ -38,6 +42,28 @@ function failureMessage(error: unknown) {
   return error instanceof NoSpeechError
     ? error.message
     : "Could not be transcribed";
+}
+
+/**
+ * A name for a YouTube video's source, made from what's said in it, or
+ * undefined when none could be made and it keeps the one it has. Only signed
+ * in people add videos, so the call is billed as theirs.
+ */
+async function nameFromTranscript(
+  audioUploadId: UploadId,
+  segments: readonly TranscriptSegment[],
+) {
+  try {
+    const name = await chat.generateTitle(
+      "transcript",
+      transcriptText(segments),
+      { tier: "free" },
+    );
+    return name || undefined;
+  } catch (error) {
+    log.warn("Naming the source failed", { audioUploadId, error });
+    return undefined;
+  }
 }
 
 /**
@@ -123,10 +149,19 @@ export async function completeAudioJob(
       fromCaptions: transcript.fromCaptions,
     });
 
+    // A file keeps the name the person gave it. A video's is only a
+    // placeholder, so it's named from what's said in it.
+    const name =
+      job.source === "youtube"
+        ? await nameFromTranscript(audioUploadId, transcript.segments)
+        : undefined;
+    cancelled.throwIfAborted();
+
     const saved = await data.transcripts.saveCompletedTranscript(
       audioUploadId,
       transcript,
       claimToken,
+      name,
     );
     if (!saved) {
       log.debug("Discarded result from superseded claim", { audioUploadId });

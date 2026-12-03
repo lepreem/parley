@@ -39,8 +39,15 @@ export function getJwksUrl() {
   return client.userManagement.getJwksUrl(getEnv().WORKOS_CLIENT_ID);
 }
 
-export function signInUrl() {
-  return client.userManagement.getAuthorizationUrl({
+/**
+ * The WorkOS address a sign-in starts at, with what ties its callback to the
+ * browser that started it: a `state` WorkOS hands back with the code, and a
+ * PKCE verifier WorkOS asks for before it trades that code for a session.
+ * Both go in a cookie (cookies/session.ts), so a callback link sent to
+ * someone else signs nobody in.
+ */
+export async function startSignIn() {
+  return client.userManagement.getAuthorizationUrlWithPKCE({
     // Specify that we'd like AuthKit to handle the authentication flow
     provider: "authkit",
 
@@ -53,12 +60,14 @@ export function signInUrl() {
 /**
  * Exchanges the code WorkOS redirected back with for the user and their
  * tokens: the access token becomes the session cookie as it is, and the
- * refresh token is what gets a new one when it expires.
+ * refresh token is what gets a new one when it expires. WorkOS refuses the
+ * code without the verifier its sign-in started with.
  */
-export async function finishSignIn(code: string) {
+export async function finishSignIn(code: string, codeVerifier: string) {
   const { user, accessToken, refreshToken } =
     await client.userManagement.authenticateWithCode({
       code,
+      codeVerifier,
       clientId: getEnv().WORKOS_CLIENT_ID,
     });
   return { userId: user.id, accessToken, refreshToken };
@@ -82,7 +91,7 @@ export async function refreshTokens(refreshToken: string) {
 }
 
 /**
- * Whether WorkOS turned a token down, as opposed to failing to answer: it
+ * Whether WorkOS turned a token or a code down, as opposed to failing to answer: it
  * answers a spent, revoked or expired one with a 4xx.
  */
 export function isRefusal(error: unknown) {

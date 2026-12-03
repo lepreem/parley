@@ -393,6 +393,8 @@ export type Job = {
   status: JobStatus;
   /** Only once the job has completed. */
   transcript: string | null;
+  /** How long the recording runs, in seconds; null until it's transcribed. */
+  durationSeconds: number | null;
   error: string | null;
   /** The video a YouTube job was made from, which the client plays; null otherwise. */
   youtubeVideoId: string | null;

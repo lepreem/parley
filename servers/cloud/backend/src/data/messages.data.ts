@@ -1,8 +1,10 @@
 import type { MessageSource } from "@parley/contract";
 import type { StoredSource } from "@parley/server-kit/webSources";
+import type { TranscriptLabel } from "@parley/server-kit/transcription/promptBlock";
 import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
 import {
   Attachments,
+  AudioTranscriptionJobs,
   ChatMessageAttachmentLinks,
   ChatMessages,
   Conversations,
@@ -93,7 +95,11 @@ export async function findConversationMessages(conversationId: string) {
 }
 
 /** A transcript attached to a past turn, by the audio it was made from. */
-export type HistoryTranscript = { audioUploadId: string; content: string };
+export type HistoryTranscript = {
+  audioUploadId: string;
+  content: string;
+  label: TranscriptLabel;
+};
 
 /** A page the model read for a past reply, with the text it read. */
 export type HistoryPage = { url: string; title: string; content: string };
@@ -148,6 +154,9 @@ type HistoryRow = {
   transcriptAudioUploadId: string | null;
   /** Null when the caller knows it. */
   transcriptContent: string | null;
+  fileName: string | null;
+  transcriptSource: TranscriptLabel["source"] | null;
+  youtubeVideoId: string | null;
   /** Null for a user message, an older reply, or a reply that read none. */
   pages: HistoryPage[] | null;
 };
@@ -277,7 +286,10 @@ export async function findContextHistory(input: {
       case
         when ${TranscriptContents.audioUploadId} = any(${knownAudioUploadIds}::text[]) then null
         else ${TranscriptContents.content}
-      end as "transcriptContent"
+      end as "transcriptContent",
+      ${Attachments.fileName} as "fileName",
+      ${AudioTranscriptionJobs.source} as "transcriptSource",
+      ${AudioTranscriptionJobs.youtubeVideoId} as "youtubeVideoId"
     from recent_messages
     left join ${ChatMessageAttachmentLinks}
       on ${ChatMessageAttachmentLinks.messageId} = recent_messages.message_id
@@ -287,6 +299,8 @@ export async function findContextHistory(input: {
     left join ${TranscriptContents}
       on ${TranscriptContents.audioUploadId} = ${Attachments.attachmentId}
       and ${Attachments.kind} = 'audio'
+    left join ${AudioTranscriptionJobs}
+      on ${AudioTranscriptionJobs.audioUploadId} = ${TranscriptContents.audioUploadId}
     order by
       recent_messages.created_at desc,
       recent_messages.role desc,
@@ -323,6 +337,11 @@ export async function findContextHistory(input: {
     ) {
       message.transcripts.push({
         audioUploadId: row.transcriptAudioUploadId,
+        label: {
+          name: row.fileName ?? "",
+          source: row.transcriptSource ?? "audio",
+          youtubeVideoId: row.youtubeVideoId,
+        },
         content:
           row.transcriptContent ??
           knownOrThrow(
@@ -373,18 +392,23 @@ async function createMessage(
 }
 
 /**
- * Deletes a message and everything after it, moving the conversation head
- * back. A claimed turn blocks it, unless the claim is the caller's own
- * (`claimToken`) — editing a message rewinds under the claim it already holds.
- * `onlyRole` refuses a message of any other role, before anything is deleted.
- * Scoped by conversation as well as owner; null when nothing matched, which
- * the caller reports as a 404.
+ * Deletes a user's message and everything after it, moving the conversation
+ * head back: what editing a message does first. A claimed turn blocks it,
+ * unless the claim is the caller's own (`claimToken`), since an edit rewinds
+ * under the claim it already holds. Scoped by conversation as well as owner;
+ * null when nothing matched, which the caller reports as a 404.
+ *
+ * Only a user's message, refused before anything is deleted. "After" is
+ * worked out from the message's time as JavaScript read it, in milliseconds,
+ * while a turn's two messages share one time to the microsecond. Counting
+ * from the question that's harmless, as it sorts first of the two; counting
+ * from the reply would take the reply's own question with it.
  */
 export async function deleteOwnedMessage(
   userId: string,
   conversationId: string,
   messageId: string,
-  options: { claimToken?: string; onlyRole?: MessageRow["role"] } = {},
+  options: { claimToken?: string } = {},
 ) {
   return db.transaction(async (tx) => {
     const [conversation] = await tx
@@ -424,8 +448,7 @@ export async function deleteOwnedMessage(
       .limit(1);
 
     if (!targetMessage) return null;
-    if (options.onlyRole && targetMessage.role !== options.onlyRole)
-      return { status: "wrong_role" } as const;
+    if (targetMessage.role !== "user") return { status: "wrong_role" } as const;
 
     const [newHead] = await tx
       .select({ id: ChatMessages.id })

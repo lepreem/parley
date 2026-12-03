@@ -638,7 +638,38 @@ describe("chatAI with Parley's own tools", () => {
     ]);
   });
 
-  it("gives up on a model that keeps calling tools without answering", async () => {
+  it("goes back to the model for as long as it calls tools", async () => {
+    const callRounds = 20;
+    let sent = 0;
+    mockResponsesSend.mockImplementation(async () => {
+      sent += 1;
+      const round = sent;
+      return (async function* () {
+        if (round <= callRounds) {
+          yield functionCall(`call_${round}`, "rename_chat", {});
+        } else {
+          yield textDelta("Done at last.");
+        }
+      })();
+    });
+
+    const reply = await chat.complete(
+      MODEL_ID,
+      [{ role: "user", content: "yo" }],
+      {
+        tier: "free",
+        onDelta: () => {},
+        tools: tools(async () => "{}"),
+      },
+    );
+
+    expect(reply).toBe("Done at last.");
+    expect(mockResponsesSend).toHaveBeenCalledTimes(callRounds + 1);
+  });
+
+  it("stops a model that keeps calling tools when the reply is stopped", async () => {
+    const stop = new AbortController();
+    let calls = 0;
     mockResponsesSend.mockImplementation(async () =>
       (async function* () {
         yield functionCall("again", "rename_chat", {});
@@ -649,10 +680,15 @@ describe("chatAI with Parley's own tools", () => {
       chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
         tier: "free",
         onDelta: () => {},
-        tools: tools(async () => "{}"),
+        signal: stop.signal,
+        tools: tools(async () => {
+          calls += 1;
+          if (calls === 5) stop.abort();
+          return "{}";
+        }),
       }),
-    ).rejects.toThrow("without answering");
-    expect(mockResponsesSend).toHaveBeenCalledTimes(8);
+    ).rejects.toThrow();
+    expect(calls).toBe(5);
   });
 
   it("offers no tools to a call that doesn't stream, such as a title's", async () => {
@@ -674,8 +710,9 @@ type SendOptions = { signal: AbortSignal };
 
 /**
  * Waits `milliseconds` (forever when omitted), rejecting with the abort reason
- * once `signal` aborts — how the real SDK's request and stream behave. chatAI
- * relies on that, so a mock that ignored the signal would hide a regression.
+ * once `signal` aborts: how the real SDK's request behaves, and its stream
+ * too until the request is garbage collected. After that the stream ignores
+ * the signal, which `deafStream` below stands in for.
  */
 function abortableWait(signal: AbortSignal, milliseconds?: number) {
   return new Promise<void>((resolve, reject) => {
@@ -868,6 +905,87 @@ describe("chatAI timeouts", () => {
       timedOut("Operation took longer than 480000 ms"),
     );
     expect(TOTAL_TIMEOUT_MS).toBeLessThan(CLAIM_LEASE_MS);
+  });
+
+  /**
+   * Node's fetch stops following the signal once the Request object has been
+   * garbage collected, seconds into a streamed reply: the stream then runs on
+   * whatever is aborted. These streams ignore the signal from the start.
+   */
+  describe("when the stream ignores the abort signal", () => {
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    /** Sends a "." every `everyMs`, for ever, and records being closed. */
+    function deafStream(everyMs: number) {
+      const state = { closed: false };
+      const stream = {
+        [Symbol.asyncIterator]: () => ({
+          async next() {
+            await wait(everyMs);
+            return { done: false as const, value: textDelta(".") };
+          },
+          async return() {
+            state.closed = true;
+            return { done: true as const, value: undefined };
+          },
+        }),
+      };
+      return { state, stream };
+    }
+
+    it("still ends a stream that never stops sending", async () => {
+      const { stream, state } = deafStream(10_000);
+      mockResponsesSend.mockResolvedValueOnce(stream);
+      const outcome = track(streamChat());
+
+      await vi.advanceTimersByTimeAsync(TOTAL_TIMEOUT_MS);
+
+      expect(outcome.value).toEqual(
+        timedOut("Operation took longer than 480000 ms"),
+      );
+      // Closing it is what ends the request, so the provider stops writing.
+      expect(state.closed).toBe(true);
+    });
+
+    it("still gives up on a stream that goes quiet", async () => {
+      // Quiet for longer than the limit between chunks.
+      const { stream, state } = deafStream(BETWEEN_CHUNKS_TIMEOUT_MS * 10);
+      mockResponsesSend.mockResolvedValueOnce(stream);
+      const outcome = track(streamChat());
+
+      await vi.advanceTimersByTimeAsync(BETWEEN_CHUNKS_TIMEOUT_MS * 10);
+      expect(outcome.settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(BETWEEN_CHUNKS_TIMEOUT_MS);
+
+      expect(outcome.value).toEqual(timedOut("No progress for 30000 ms"));
+      expect(state.closed).toBe(true);
+    });
+
+    it("still stops for the caller, and hands on nothing more after it", async () => {
+      const { stream, state } = deafStream(1_000);
+      mockResponsesSend.mockResolvedValueOnce(stream);
+      const stop = new AbortController();
+      const stopped = new Error("The reply was stopped");
+      const deltas: string[] = [];
+      const outcome = track(
+        chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
+          onDelta: (delta) => void deltas.push(delta),
+          signal: stop.signal,
+          tier: "free",
+        }),
+      );
+
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(deltas).toEqual([".", ".", "."]);
+      stop.abort(stopped);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(outcome.value).toBe(stopped);
+      expect(state.closed).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(deltas).toEqual([".", ".", "."]);
+    });
   });
 
   it("gives up on a title that never arrives", async () => {

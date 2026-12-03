@@ -7,7 +7,7 @@ import {
   admitPages,
   completionTokenCeiling,
   countMessagesInContextWindow,
-} from "../../src/chat/contextWindow";
+} from "../../src/chat/plan";
 
 function turn(name: string, contextCharCount: number, imageCount = 0) {
   return {
