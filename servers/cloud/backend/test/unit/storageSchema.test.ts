@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AUDIO_BUCKET,
   BUCKET_SETTINGS,
@@ -32,6 +32,31 @@ describe("BUCKET_SETTINGS", () => {
     for (const settings of Object.values(BUCKET_SETTINGS)) {
       expect(settings.public).toBe(false);
     }
+  });
+});
+
+describe("STORAGE_BUCKET_SUFFIX", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it("keeps production's bucket names when there is none", () => {
+    expect([AUDIO_BUCKET, IMAGE_BUCKET]).toEqual(["Audio", "Images"]);
+  });
+
+  it("ends every bucket's name, and leaves none of production's", async () => {
+    vi.stubEnv("STORAGE_BUCKET_SUFFIX", "-dev");
+    vi.resetModules();
+    const schema = await import("../../src/storage/schema");
+    expect(Object.keys(schema.BUCKET_SETTINGS).sort()).toEqual([
+      "Audio-dev",
+      "Images-dev",
+    ]);
+    expect(Object.values(schema.KINDS).map(({ bucket }) => bucket)).toEqual([
+      "Images-dev",
+      "Audio-dev",
+    ]);
   });
 });
 

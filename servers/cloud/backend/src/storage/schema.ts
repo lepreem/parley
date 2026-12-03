@@ -5,12 +5,15 @@
  */
 
 import { isDeepStrictEqual } from "node:util";
+import { getEnv } from "../env";
 
-export const AUDIO_BUCKET = "Audio";
+const { STORAGE_BUCKET_SUFFIX } = getEnv();
+
+export const AUDIO_BUCKET = `Audio${STORAGE_BUCKET_SUFFIX}`;
 
 // Images have a bucket to themselves, so the bucket can hold them to the
 // image limit rather than the audio one.
-export const IMAGE_BUCKET = "Images";
+export const IMAGE_BUCKET = `Images${STORAGE_BUCKET_SUFFIX}`;
 
 // Cap on audio files entering the bucket.
 // Supabase's Free plan caps every upload in the project at 50 MB, and a

@@ -8,11 +8,11 @@
  * defaults to 10 and never closes idle connections, so a process holds every
  * connection it ever opened.
  *
- * What shares the pooler: the deployed API; the migrate one-shot's single
+ * What shares the pooler: the deployed API, and the migrate one-shot's single
  * connection, which a deploy runs beside the old API (compose stops the old
- * API before starting the new one, so two never overlap); and, while
- * production shares the dev Supabase project, a local API or test run. The
- * instances of the deployed API split their share between them.
+ * API before starting the new one, so two never overlap). Development has a
+ * Postgres of its own (compose.dev.yaml). The instances of the deployed API
+ * split their share between them.
  *
  * This is the Pool Size set in Supabase's Database Settings, not a fixed
  * limit (its default is 15): change it there before changing it here.
@@ -25,8 +25,7 @@ export const MIGRATION_CONNECTIONS = 1;
 
 /**
  * What the deployed API holds across all its instances. The rest of the
- * pooler is for the migrate one-shot and, while production shares the dev
- * Supabase project, a local API or test run.
+ * pooler is for the migrate one-shot, and spare.
  */
 export const DEPLOYED_API_CONNECTIONS = 14;
 
