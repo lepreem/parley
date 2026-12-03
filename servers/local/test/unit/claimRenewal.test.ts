@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
-import { AttachmentTurnReservations, db } from "../../core/db";
-import * as data from "../../core/data";
-import { CLAIM_LEASE_MS } from "../../core/data/conversations.data";
+import { AttachmentTurnReservations, db } from "../../src/db";
+import * as data from "../../src/data";
+import { CLAIM_LEASE_MS } from "../../src/data/conversations.data";
 
 describe("a reply's claims, renewed while it runs", () => {
   beforeEach(() => {

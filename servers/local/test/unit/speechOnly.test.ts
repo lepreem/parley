@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { speechOnly } from "../../core/ai/speechOnly";
+import { speechOnly } from "../../src/ai/transcription/speechOnly";
 
 /** 16kHz 16-bit PCM, `ms` long, every sample `value`. */
 const pcmOf = (ms: number, value: number) => {

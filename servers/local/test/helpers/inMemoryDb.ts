@@ -1,9 +1,9 @@
-import { openDatabase } from "../../core/db/connect";
-import * as schema from "../../core/db/schema";
+import { openDatabase } from "../../src/db/connect";
+import * as schema from "../../src/db/schema";
 
 /**
- * core/db against a fresh in-memory database, opened and migrated the way
- * the API opens and migrates the real one. For `vi.mock("../../core/db",
+ * src/db against a fresh in-memory database, opened and migrated the way
+ * the API opens and migrates the real one. For `vi.mock("../../src/db",
  * ...)`: each test file gets its own.
  */
 export async function inMemoryDbModule() {

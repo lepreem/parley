@@ -9,11 +9,11 @@ const log = logger.child({ component: "shutdown" });
  * hangs must not be the thing that decides how long a deploy takes: the hard
  * exit is a backstop, not a fallback path.
  *
- * Both servers are safe to kill outright: the cloud's broker redelivers an
- * unacked message, reclaimed under its fencing token, and the local server
- * queues every unfinished job again at startup. A chat turn completes
- * server-side independently of the response stream. Draining is about not
- * wasting work that was nearly finished, not about correctness.
+ * Both servers' jobs are safe to kill outright: the cloud's broker redelivers
+ * an unacked message, reclaimed under its fencing token, and the local server
+ * queues every unfinished job again at startup. A chat reply being written is
+ * not: its turn is saved only once the reply is done, so the drain has to
+ * finish or stop it (the cloud's does, in its index.ts).
  */
 export function onShutdown(
   drain: () => Promise<void>,

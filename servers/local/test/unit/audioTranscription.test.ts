@@ -5,22 +5,20 @@ const { mockRequeue, mockPublish } = vi.hoisted(() => ({
   mockPublish: vi.fn(),
 }));
 
-vi.mock("../../core/data", () => ({
+vi.mock("../../src/data", () => ({
   jobs: { requeueUnfinishedAudioJobs: mockRequeue },
 }));
 
-vi.mock("../../core/message-queue/messageQueue", async (importActual) => {
+vi.mock("../../src/message-queue/messageQueue", async (importActual) => {
   const { queues: QUEUES } =
-    await importActual<
-      typeof import("../../core/message-queue/messageQueue")
-    >();
+    await importActual<typeof import("../../src/message-queue/messageQueue")>();
   return {
     queues: QUEUES,
     publish: mockPublish,
   };
 });
 
-import { resumeUnfinishedJobs } from "../../core/audioTranscription";
+import { resumeUnfinishedJobs } from "../../src/transcription/audioTranscription";
 
 const audioUploadId = "11111111-1111-4111-8111-111111111111";
 const unfinished = {

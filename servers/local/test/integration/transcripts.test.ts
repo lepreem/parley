@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
-import { AudioTranscriptionJobs, db, TranscriptContents } from "../../core/db";
+import { AudioTranscriptionJobs, db, TranscriptContents } from "../../src/db";
 import { deleteAllRows } from "../helpers/inMemoryDb";
-import * as jobs from "../../core/data/jobs.data";
-import * as transcripts from "../../core/data/transcripts.data";
+import * as jobs from "../../src/data/jobs.data";
+import * as transcripts from "../../src/data/transcripts.data";
 
 /** A queued audio job, claimed, as the transcription handler holds it. */
 async function claimedJob() {
@@ -85,11 +85,44 @@ describe("findTranscripts", () => {
     );
 
     expect(await transcripts.findTranscripts([first.audioUploadId])).toEqual(
-      new Map([[first.audioUploadId, "[0:00] first"]]),
+      new Map([
+        [
+          first.audioUploadId,
+          {
+            content: "[0:00] first",
+            label: { name: "talk.mp3", source: "audio", youtubeVideoId: null },
+          },
+        ],
+      ]),
     );
   });
 
   it("finds nothing when asked for nothing", async () => {
     expect(await transcripts.findTranscripts([])).toEqual(new Map());
+  });
+});
+
+describe("findJobTranscript", () => {
+  it("gives the text and how long the recording runs", async () => {
+    const job = await claimedJob();
+    await transcripts.saveCompletedTranscript(
+      job.audioUploadId,
+      [
+        { start: 0, end: 4, text: "hello" },
+        { start: 4, end: 19.5, text: "there" },
+      ],
+      job.claimToken,
+    );
+
+    expect(await transcripts.findJobTranscript(job.audioUploadId)).toEqual({
+      content: "[0:00] hello there",
+      durationSeconds: 19.5,
+    });
+  });
+
+  it("finds nothing for a job with no transcript yet", async () => {
+    const job = await claimedJob();
+
+    expect(await transcripts.findJobTranscript(job.audioUploadId)).toBeNull();
   });
 });

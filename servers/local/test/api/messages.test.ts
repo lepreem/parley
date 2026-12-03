@@ -40,9 +40,9 @@ const {
   mockUnclaimAttachments: vi.fn(),
 }));
 
-vi.mock("../../core/data/attachments.data", async (importActual) => {
+vi.mock("../../src/data/attachments.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/attachments.data")>();
+    await importActual<typeof import("../../src/data/attachments.data")>();
   return {
     ...actual,
     claimAttachments: mockClaimAttachments,
@@ -55,14 +55,14 @@ vi.mock("../../core/data/attachments.data", async (importActual) => {
 // join queries behind the history loaders are a data-layer concern. The
 // table stubs stand in for the columns other controllers read at module scope
 // when createApp wires the whole app.
-vi.mock("../../core/db", async () => ({
+vi.mock("../../src/db", async () => ({
   db: {},
   ...(await import("../helpers/dbTableStubs")).tableStubs,
 }));
 
-vi.mock("../../core/data/conversations.data", async (importActual) => {
+vi.mock("../../src/data/conversations.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/conversations.data")>();
+    await importActual<typeof import("../../src/data/conversations.data")>();
   return {
     ...actual,
     findConversation: mockFindConversation,
@@ -71,9 +71,9 @@ vi.mock("../../core/data/conversations.data", async (importActual) => {
   };
 });
 
-vi.mock("../../core/data/messages.data", async (importActual) => {
+vi.mock("../../src/data/messages.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/messages.data")>();
+    await importActual<typeof import("../../src/data/messages.data")>();
   return {
     ...actual,
     findCreateMessageHistory: mockFindCreateMessageHistory,
@@ -83,9 +83,9 @@ vi.mock("../../core/data/messages.data", async (importActual) => {
   };
 });
 
-vi.mock("../../core/data/images.data", async (importActual) => {
+vi.mock("../../src/data/images.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/images.data")>();
+    await importActual<typeof import("../../src/data/images.data")>();
   return {
     ...actual,
     resolveImages: mockResolveImages,
@@ -94,9 +94,9 @@ vi.mock("../../core/data/images.data", async (importActual) => {
   };
 });
 
-vi.mock("../../core/data/transcripts.data", async (importActual) => {
+vi.mock("../../src/data/transcripts.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/transcripts.data")>();
+    await importActual<typeof import("../../src/data/transcripts.data")>();
   return {
     ...actual,
     findMessageTranscriptAttachments: mockFindMessageTranscriptAttachments,
@@ -106,8 +106,8 @@ vi.mock("../../core/data/transcripts.data", async (importActual) => {
 });
 
 // Controllers release deleted objects through the upload module.
-vi.mock("../../core/files", async (importActual) => {
-  const actual = await importActual<typeof import("../../core/files")>();
+vi.mock("../../src/files", async (importActual) => {
+  const actual = await importActual<typeof import("../../src/files")>();
   return {
     ...actual,
     delete: mockDeleteFiles,
@@ -116,9 +116,9 @@ vi.mock("../../core/files", async (importActual) => {
 
 // buildUserTurn is the real one: what the model is handed for an image turn is
 // exactly what these tests are checking.
-vi.mock("../../core/ai/ai_chat_client", async (importActual) => {
+vi.mock("../../src/ai/chat/ai_chat_client", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/ai/ai_chat_client")>();
+    await importActual<typeof import("../../src/ai/chat/ai_chat_client")>();
   return {
     ...actual,
     // The image's file isn't there to read; what matters is where its input goes.
@@ -130,7 +130,7 @@ vi.mock("../../core/ai/ai_chat_client", async (importActual) => {
 
 // The catalog is what the programs listed at startup; here it's whatever a
 // test says the model is.
-vi.mock("../../api/src/memory/chatCatalog", () => ({
+vi.mock("../../src/memory/chatCatalog", () => ({
   chatCatalog: {
     load: async () => ({}),
     list: async () => [],
@@ -139,12 +139,12 @@ vi.mock("../../api/src/memory/chatCatalog", () => ({
   },
 }));
 
-import { createApp } from "../../api/app";
-import { eventHub } from "../../api/src/sse/hub";
-import { MAX_CONTEXT_CHARS } from "../../api/src/controllers/messages.controller";
-import { MAX_TRANSCRIPTS } from "../../api/src/schema/messages.schema";
+import { createApp } from "../../src/app";
+import { eventHub } from "../../src/sse/hub";
+import { MAX_CONTEXT_CHARS } from "../../src/controllers/messages.controller";
+import { MAX_TRANSCRIPTS } from "../../src/schema/messages.schema";
 import { originHeaders } from "../helpers/headers";
-import { type CreateMessageHistory } from "../../core/data/messages.data";
+import { type CreateMessageHistory } from "../../src/data/messages.data";
 
 const conversationId = "550e8400-e29b-41d4-a716-446655440000";
 const messageId = "650e8400-e29b-41d4-a716-446655440111";
@@ -197,6 +197,12 @@ const resolvedImage = {
 /** What the model is handed for the image, inline. */
 const IMAGE_INPUT = { mimeType: "image/png", data: "cGl4ZWxz" };
 
+const audioLabel = {
+  name: "talk.mp3",
+  source: "audio" as const,
+  youtubeVideoId: null,
+};
+
 /** The image as history carries it. */
 const historyImage = { imageUploadId, mimeType: "image/png" };
 
@@ -205,7 +211,7 @@ function createMessageHistory(
   partial: Partial<CreateMessageHistory> = {},
 ): CreateMessageHistory {
   const content = partial.content ?? "";
-  const transcriptContents = partial.transcriptContents ?? [];
+  const transcripts = partial.transcripts ?? [];
   return {
     id: messageId,
     role: "user",
@@ -213,15 +219,15 @@ function createMessageHistory(
     images: [],
     ...partial,
     content,
-    transcriptContents,
+    transcripts,
     contextCharCount:
       partial.contextCharCount ??
       content.length +
-        transcriptContents.reduce(
-          (total, transcript) => total + transcript.length,
+        transcripts.reduce(
+          (total, transcript) => total + transcript.content.length,
           0,
         ) +
-        transcriptContents.length * 2,
+        transcripts.length * 2,
   };
 }
 
@@ -608,7 +614,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     const audioUploadId = "950e8400-e29b-41d4-a716-446655440444";
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "Transcript"]]),
+      new Map([[audioUploadId, { content: "Transcript", label: audioLabel }]]),
     );
     let finishGeneration!: (content: string) => void;
     mockChatAI.mockImplementationOnce(
@@ -1163,7 +1169,7 @@ describe("POST /conversations/:conversationId/messages", () => {
       createMessageHistory({
         id: assistantRow.id,
         content: "Newer",
-        transcriptContents: ["T"],
+        transcripts: [{ content: "T", label: audioLabel }],
         contextCharCount: 15,
       }),
     ]);
@@ -1286,8 +1292,11 @@ describe("POST /conversations/:conversationId/messages", () => {
     it("sends multiple transcripts in order and records their links", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
         new Map([
-          [firstAudioUploadId, firstTranscript],
-          [secondAudioUploadId, secondTranscript],
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+          [
+            secondAudioUploadId,
+            { content: secondTranscript, label: audioLabel },
+          ],
         ]),
       );
       mockChatAI.mockResolvedValueOnce("Hello world");
@@ -1305,7 +1314,11 @@ describe("POST /conversations/:conversationId/messages", () => {
         [
           {
             role: "user",
-            content: `${firstTranscript}\n\n${secondTranscript}\n\nCompare these`,
+            content: [
+              `<transcript name="talk.mp3" source="audio file">\n${firstTranscript}\n</transcript>`,
+              `<transcript name="talk.mp3" source="audio file">\n${secondTranscript}\n</transcript>`,
+              "Compare these",
+            ].join("\n\n"),
           },
         ],
         expect.objectContaining({ onDelta: expect.any(Function) }),
@@ -1330,7 +1343,10 @@ describe("POST /conversations/:conversationId/messages", () => {
           id: messageId,
           role: "user",
           content: "Compare these",
-          transcriptContents: [firstTranscript, secondTranscript],
+          transcripts: [
+            { content: firstTranscript, label: audioLabel },
+            { content: secondTranscript, label: audioLabel },
+          ],
         }),
       ]);
       mockChatAI.mockResolvedValueOnce("Hello world");
@@ -1391,7 +1407,9 @@ describe("POST /conversations/:conversationId/messages", () => {
 
     it("counts a repeated transcript once", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, firstTranscript]]),
+        new Map([
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+        ]),
       );
 
       const response = await postMessage({
@@ -1405,7 +1423,9 @@ describe("POST /conversations/:conversationId/messages", () => {
 
     it("returns 404 when any requested transcript is unavailable", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, firstTranscript]]),
+        new Map([
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+        ]),
       );
 
       const response = await postMessage({
@@ -1426,7 +1446,12 @@ describe("POST /conversations/:conversationId/messages", () => {
     it("refuses combined transcript content past the context budget", async () => {
       const oversizedTranscript = "x".repeat(MAX_CONTEXT_CHARS);
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, oversizedTranscript]]),
+        new Map([
+          [
+            firstAudioUploadId,
+            { content: oversizedTranscript, label: audioLabel },
+          ],
+        ]),
       );
 
       const response = await postMessage({
@@ -1448,7 +1473,9 @@ describe("POST /conversations/:conversationId/messages", () => {
       const long = "x".repeat(Math.floor(MAX_CONTEXT_CHARS / 3));
       const transcript = "y".repeat(MAX_CONTEXT_CHARS / 2);
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, transcript]]),
+        new Map([
+          [firstAudioUploadId, { content: transcript, label: audioLabel }],
+        ]),
       );
       mockFindCreateMessageHistory.mockResolvedValueOnce([
         createMessageHistory({ role: "user", content: `newest ${long}` }),
@@ -1470,7 +1497,6 @@ describe("POST /conversations/:conversationId/messages", () => {
         conversationId,
         newMessageContentCharCount: "Summarise this".length,
         newTranscriptUploadIds: [firstAudioUploadId],
-        transcriptSeparatorCharCount: 2,
         maximumContextCharCount: MAX_CONTEXT_CHARS,
         maximumMessageCount: 49,
         maximumImageCount: 8,
@@ -1571,7 +1597,12 @@ describe("POST /conversations/:conversationId/messages", () => {
     const audioUploadId = "950e8400-e29b-41d4-a716-446655440444";
     mockResolveImages.mockResolvedValueOnce([]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "x".repeat(MAX_CONTEXT_CHARS + 1)]]),
+      new Map([
+        [
+          audioUploadId,
+          { content: "x".repeat(MAX_CONTEXT_CHARS + 1), label: audioLabel },
+        ],
+      ]),
     );
 
     const res = await postMessage({
@@ -1681,7 +1712,9 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
     ]);
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "Edited transcript"]]),
+      new Map([
+        [audioUploadId, { content: "Edited transcript", label: audioLabel }],
+      ]),
     );
     mockDeleteMessage.mockResolvedValueOnce({
       status: "deleted",
@@ -1746,7 +1779,10 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
         {
           role: "user",
           content: [
-            { type: "text", text: "Edited transcript\n\nUpdated question" },
+            {
+              type: "text",
+              text: `<transcript name="talk.mp3" source="audio file">\nEdited transcript\n</transcript>\n\nUpdated question`,
+            },
             { type: "image", ...IMAGE_INPUT },
           ],
         },
@@ -1905,7 +1941,12 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
 
   it("does not rewind when the edited turn exceeds the context budget", async () => {
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "x".repeat(MAX_CONTEXT_CHARS)]]),
+      new Map([
+        [
+          audioUploadId,
+          { content: "x".repeat(MAX_CONTEXT_CHARS), label: audioLabel },
+        ],
+      ]),
     );
 
     const response = await patchMessage({

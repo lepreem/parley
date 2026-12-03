@@ -8,6 +8,7 @@ import type {
   TurnStats,
 } from "../../api/messages";
 import { Markdown } from "./Markdown";
+import { separateSections } from "./reasoningText";
 import { ReplySources } from "./ReplySources";
 import { TurnStatsPanel } from "./TurnStatsPanel";
 
@@ -29,8 +30,72 @@ function ActivityStatus({ activity }: { activity: ReplyActivity }) {
   );
 }
 
+/**
+ * Past this much thinking the oldest of it is out of view, and the top edge
+ * fades rather than cutting a line in half.
+ */
+const THINKING_FADES_AFTER_CHARS = 280;
+
+/**
+ * What the model is thinking while its answer hasn't started, newest at the
+ * bottom. The words aren't announced as they stream; "Thinking" is.
+ */
+function Thinking({ reasoning }: { reasoning: string }) {
+  return (
+    <div>
+      <p role="status" className="flex items-center gap-2 text-sm text-muted">
+        <span className="typing typing-small" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+        Thinking
+      </p>
+      <div
+        className={`thinking ${reasoning.length > THINKING_FADES_AFTER_CHARS ? "thinking-faded" : ""}`}
+      >
+        <div className="md">
+          <Markdown content={separateSections(reasoning)} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The thinking behind an answer once the answer has started: folded away
+ * under a "Thinking" toggle above it, and opened in full.
+ */
+function Thought({ reasoning }: { reasoning: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-3">
+      <button
+        type="button"
+        onClick={() => setOpen((isOpen) => !isOpen)}
+        aria-expanded={open}
+        className="-ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-1 text-sm text-muted hover:text-ink"
+      >
+        Thinking
+        <Icon
+          name="chevronDown"
+          className={`h-3 w-3 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <div className="thought">
+          <div className="md">
+            <Markdown content={separateSections(reasoning)} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AssistantTurn({
   content,
+  reasoning,
   modelId,
   streaming,
   activity,
@@ -40,6 +105,11 @@ export function AssistantTurn({
   stats,
 }: {
   content: string;
+  /**
+   * What the model thought before answering: shown as it streams until the
+   * answer starts, then folded away above the answer.
+   */
+  reasoning?: string | undefined;
   modelId?: string | null;
   streaming?: boolean;
   /** What a streaming reply is doing on the web right now. */
@@ -69,8 +139,11 @@ export function AssistantTurn({
     <div className="group/turn">
       {streaming && content.length === 0 && activity ? (
         <ActivityStatus activity={activity} />
+      ) : streaming && content.length === 0 && reasoning ? (
+        <Thinking reasoning={reasoning} />
       ) : streaming && content.length === 0 ? (
-        // Not "Thinking": most models don't, they're just slow to start.
+        // Not "Thinking" until it says so: most models don't, they're just
+        // slow to start.
         <span
           className="typing"
           role="status"
@@ -81,9 +154,12 @@ export function AssistantTurn({
           <span />
         </span>
       ) : (
-        <div className="md">
-          <Markdown content={content} />
-        </div>
+        <>
+          {reasoning && <Thought reasoning={reasoning} />}
+          <div className="md">
+            <Markdown content={content} />
+          </div>
+        </>
       )}
 
       {streaming && content.length > 0 && activity && (

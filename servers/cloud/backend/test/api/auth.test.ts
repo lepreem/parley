@@ -7,13 +7,13 @@ const userId = "user_01CALLBACK";
 const sessionId = "session_01CALLBACK";
 
 const {
-  mockGetRedirectUrl,
+  mockStartSignIn,
   mockGetAuthSessionFromCode,
   mockRevokeAuthSession,
   mockRefreshAuthSession,
   mockInsert,
 } = vi.hoisted(() => ({
-  mockGetRedirectUrl: vi.fn(),
+  mockStartSignIn: vi.fn(),
   mockGetAuthSessionFromCode: vi.fn(),
   mockRevokeAuthSession: vi.fn(),
   mockRefreshAuthSession: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock("../../src/auth/workos", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/auth/workos")>();
   return {
     ...actual,
-    signInUrl: mockGetRedirectUrl,
+    startSignIn: mockStartSignIn,
     finishSignIn: mockGetAuthSessionFromCode,
     endSession: mockRevokeAuthSession,
     refreshTokens: mockRefreshAuthSession,
@@ -37,7 +37,12 @@ vi.mock("../../src/db", async () => ({
 }));
 
 import { createApp } from "../../src/app";
-import { authedHeaders } from "../helpers/session";
+import {
+  authedHeaders,
+  callbackUrl,
+  SIGN_IN,
+  signInCookieHeader,
+} from "../helpers/session";
 import { signAccessToken } from "../helpers/accessTokens";
 import { WORKOS_REDIRECT_URI } from "../../src/auth/workos";
 import { COOKIE_KEYS } from "../../src/cookies/session";
@@ -130,7 +135,7 @@ describe("OAuth callback URL", () => {
 
 describe("GET /auth/login", () => {
   beforeEach(() => {
-    mockGetRedirectUrl.mockReturnValue(MOCK_WORKOS_URL);
+    mockStartSignIn.mockResolvedValue({ url: MOCK_WORKOS_URL, ...SIGN_IN });
   });
 
   it("redirects to the WorkOS authorization URL", async () => {
@@ -141,11 +146,32 @@ describe("GET /auth/login", () => {
     });
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe(MOCK_WORKOS_URL);
-    expect(mockGetRedirectUrl).toHaveBeenCalledTimes(1);
+    expect(mockStartSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the browser the cookie its callback is checked against", async () => {
+    const res = await (
+      await createApp()
+    ).request("http://localhost/auth/login", {
+      redirect: "manual",
+    });
+
+    const [cookie] = res.headers.getSetCookie();
+    expect(cookie).toMatch(
+      new RegExp(
+        `^${signInCookieHeader().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")};`,
+      ),
+    );
+    expect(cookie).toMatch(/Max-Age=600;/);
+    expect(cookie).toMatch(/Path=\/auth\/callback;/);
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Lax/);
   });
 });
 
 describe("GET /auth/callback", () => {
+  const FAILED = "http://localhost:5173/?sign_in=failed";
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetAuthSessionFromCode.mockResolvedValue({
@@ -160,22 +186,107 @@ describe("GET /auth/callback", () => {
     });
   });
 
-  it("returns 400 when code is missing (route exists)", async () => {
-    const res = await (
-      await createApp()
-    ).request("http://localhost/auth/callback");
-    expect(res.status).toBe(400);
+  const callback = (url: string, cookie?: string) =>
+    createApp().then((app) =>
+      app.request(url, {
+        redirect: "manual",
+        ...(cookie ? { headers: { Cookie: cookie } } : {}),
+      }),
+    );
+
+  /** Sent back to the client signed out, with nothing asked of WorkOS. */
+  function expectRefused(res: Response) {
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe(FAILED);
+    expect(mockGetAuthSessionFromCode).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(
+      res.headers
+        .getSetCookie()
+        .some((cookie) => cookie.startsWith(`${COOKIE_KEYS.session}=`)),
+    ).toBe(false);
+  }
+
+  it("sends a cancelled sign-in back to the client", async () => {
+    expectRefused(
+      await callback(
+        "http://localhost/auth/callback?error=access_denied",
+        signInCookieHeader(),
+      ),
+    );
+  });
+
+  // A callback link sent to someone else: their browser never started it.
+  it("refuses a callback from a browser that didn't start the sign-in", async () => {
+    expectRefused(await callback(callbackUrl("oauth_code_123")));
+  });
+
+  it("refuses a callback whose state isn't the one this browser started with", async () => {
+    expectRefused(
+      await callback(
+        callbackUrl("oauth_code_123", "someone-elses-state"),
+        signInCookieHeader(),
+      ),
+    );
+  });
+
+  it("refuses a callback with no state", async () => {
+    expectRefused(
+      await callback(
+        "http://localhost/auth/callback?code=oauth_code_123",
+        signInCookieHeader(),
+      ),
+    );
+  });
+
+  it("refuses a cookie that isn't a sign-in", async () => {
+    expectRefused(
+      await callback(
+        callbackUrl("oauth_code_123"),
+        `${COOKIE_KEYS.signIn}=not-json`,
+      ),
+    );
+  });
+
+  it("sends a code WorkOS turns down back to the client", async () => {
+    mockGetAuthSessionFromCode.mockRejectedValue(
+      Object.assign(new Error("invalid_grant"), { status: 400 }),
+    );
+
+    const res = await callback(
+      callbackUrl("oauth_code_123"),
+      signInCookieHeader(),
+    );
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe(FAILED);
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
+  it("fails when WorkOS doesn't answer", async () => {
+    mockGetAuthSessionFromCode.mockRejectedValue(
+      Object.assign(new Error("WorkOS unavailable"), { status: 503 }),
+    );
+
+    const res = await callback(
+      callbackUrl("oauth_code_123"),
+      signInCookieHeader(),
+    );
+
+    expect(res.status).toBe(500);
   });
 
   it("exchanges code, sets session cookie, and redirects to client", async () => {
-    const res = await (
-      await createApp()
-    ).request("http://localhost/auth/callback?code=oauth_code_123", {
-      redirect: "manual",
-    });
+    const res = await callback(
+      callbackUrl("oauth_code_123"),
+      signInCookieHeader(),
+    );
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe("http://localhost:5173");
-    expect(mockGetAuthSessionFromCode).toHaveBeenCalledWith("oauth_code_123");
+    expect(mockGetAuthSessionFromCode).toHaveBeenCalledWith(
+      "oauth_code_123",
+      SIGN_IN.codeVerifier,
+    );
     expect(mockInsert).toHaveBeenCalledTimes(1);
     const cookies = res.headers.getSetCookie();
     expect(cookies).toContainEqual(
@@ -191,6 +302,25 @@ describe("GET /auth/callback", () => {
         ),
       ),
     );
+  });
+
+  // Spent like the code: a second callback can't reuse it.
+  it("clears the sign-in cookie whether or not the sign-in worked", async () => {
+    const cleared = expect.stringMatching(
+      new RegExp(`^${COOKIE_KEYS.signIn}=;.*Max-Age=0;.*Path=/auth/callback`),
+    );
+
+    const worked = await callback(
+      callbackUrl("oauth_code_123"),
+      signInCookieHeader(),
+    );
+    expect(worked.headers.getSetCookie()).toContainEqual(cleared);
+
+    const refused = await callback(
+      callbackUrl("oauth_code_123", "someone-elses-state"),
+      signInCookieHeader(),
+    );
+    expect(refused.headers.getSetCookie()).toContainEqual(cleared);
   });
 });
 

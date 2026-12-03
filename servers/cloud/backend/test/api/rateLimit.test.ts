@@ -39,7 +39,12 @@ vi.mock("../../src/ai/chat", async (importActual) => {
 
 import { createApp } from "../../src/app";
 import { resetRateLimits } from "../../src/memory/rateLimitCounts";
-import { authedHeaders, sessionCookieHeader } from "../helpers/session";
+import {
+  authedHeaders,
+  callbackUrl,
+  sessionCookieHeader,
+  signInCookieHeader,
+} from "../helpers/session";
 
 const audioUploadId = "550e8400-e29b-41d4-a716-446655440000";
 
@@ -101,10 +106,14 @@ describe("rate limiting", () => {
   it("returns 429 when auth callback limit is exceeded", async () => {
     const app = await createApp();
     for (let i = 0; i < 20; i++) {
-      const res = await app.request("http://localhost/auth/callback?code=test");
+      const res = await app.request(callbackUrl(), {
+        headers: { Cookie: signInCookieHeader() },
+      });
       expect(res.status).not.toBe(429);
     }
-    const res = await app.request("http://localhost/auth/callback?code=test");
+    const res = await app.request(callbackUrl(), {
+      headers: { Cookie: signInCookieHeader() },
+    });
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({
       message: "Too many requests, please try again later.",
@@ -116,7 +125,7 @@ describe("rate limiting", () => {
     const callback =
       (headers: Record<string, string>) =>
       (app: Awaited<ReturnType<typeof createApp>>) =>
-        app.request("http://localhost/auth/callback?code=test", { headers });
+        app.request(callbackUrl(), { headers });
 
     it("gives each client its own budget", async () => {
       const app = await createApp();

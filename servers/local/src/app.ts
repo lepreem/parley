@@ -1,0 +1,89 @@
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono, type Context } from "hono";
+import { compress } from "hono/compress";
+import { cors } from "hono/cors";
+import { csrf } from "hono/csrf";
+import { getApiEnv } from "./env";
+import { jobsRouter } from "./routes/jobs.router";
+import { uploadRouter } from "./routes/upload.router";
+import { modelsRouter } from "./routes/models.router";
+import { conversationsRouter } from "./routes/conversations.router";
+import { speechRouter } from "./routes/speech.router";
+import { isAllowedOrigin } from "./allowedHosts";
+import { EVERYONE, eventHub } from "./sse/hub";
+
+import { verifyApiServices } from "./startup";
+
+export async function createApp() {
+  const env = getApiEnv();
+  const app = new Hono();
+  // Who may ask at all is decided before a request gets here: see
+  // forThisMachine and forPhone.
+  // A page from another origin may call the API only if it's one the app
+  // trusts: this machine's, which is Vite in development. Any other site's
+  // JSON or DELETE is refused at the preflight. There are no cookies, so
+  // nothing is sent with credentials.
+  app.use(
+    "*",
+    cors({ origin: (origin) => (isAllowedOrigin(origin) ? origin : null) }),
+  );
+  // A form post goes without a preflight, so any site open in the browser
+  // could forge an upload: those are refused unless they come from a page
+  // the app trusts.
+  app.use("*", csrf({ origin: isAllowedOrigin }));
+  // The chat model catalog is ~50KB of JSON and every client downloads it;
+  // gzip takes that to ~7KB. Streamed chat replies are left alone: hono skips
+  // text/event-stream by content type, and streamSSE sets Transfer-Encoding,
+  // which this middleware also treats as already-encoded. Both guarantees are
+  // covered by tests, because buffering the reply stream would be invisible
+  // here and obvious to every user.
+  app.use("*", compress());
+
+  await verifyApiServices();
+
+  app.get("/health", (c) => c.json({ ok: true }));
+  // Job updates, pushed to every client for as long as it holds this open.
+  app.get("/events", (c) => eventHub.stream(c, EVERYONE));
+  app.route("/upload", uploadRouter);
+  app.route("/jobs", jobsRouter);
+  app.route("/models", modelsRouter);
+  app.route("/conversations", conversationsRouter);
+  app.route("/speech", speechRouter);
+
+  // The built client, on the API's own origin. Under `bun run dev` it isn't
+  // built and Vite serves it instead, proxying the API's paths here.
+  const clientDir = path.resolve(env.CLIENT_DIR);
+  const indexPath = path.join(clientDir, "index.html");
+  if (existsSync(indexPath)) {
+    // The client's own routes are pages rather than files. Only those: any
+    // other path is the API's, and one it doesn't have is a 404. Ahead of
+    // the static files, which would answer the root with the unmarked page.
+    const html = markServedByLocalServer(await readFile(indexPath, "utf8"));
+    const page = (c: Context) => c.html(html);
+    app.get("/", page);
+    app.get("/index.html", page);
+    app.get("/chat", page);
+    app.get("/chat/*", page);
+    // This computer's section, which is the only one a page served from here
+    // can use.
+    app.get("/local", page);
+    app.get("/local/*", page);
+    app.use("*", serveStatic({ root: clientDir }));
+  }
+  return app;
+}
+
+/**
+ * Tells the page this server served it, so it calls this server on its own
+ * origin. The client can't tell from the address: a phone reaches the page
+ * by its Tailscale name, on Tailscale's port.
+ */
+function markServedByLocalServer(html: string): string {
+  const head = /<head[^>]*>/i.exec(html);
+  if (!head) throw new Error(`The built client's index.html has no <head>`);
+  const at = head.index + head[0].length;
+  return `${html.slice(0, at)}<meta name="parley-server" content="local" />${html.slice(at)}`;
+}

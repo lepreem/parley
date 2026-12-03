@@ -7,11 +7,11 @@ const { mockListChatModels, mockDefaultModel } = vi.hoisted(() => ({
 }));
 
 // The catalog is what the programs listed at startup.
-vi.mock("../../api/src/memory/chatCatalog", () => ({
+vi.mock("../../src/memory/chatCatalog", () => ({
   chatCatalog: { list: mockListChatModels, defaultModel: mockDefaultModel },
 }));
 
-import { createApp } from "../../api/app";
+import { createApp } from "../../src/app";
 
 const sampleModel = {
   id: "sonnet",

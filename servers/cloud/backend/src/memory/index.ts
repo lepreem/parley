@@ -7,4 +7,5 @@ export * as historyText from "./historyText";
 export * as modelLists from "./modelLists";
 export * as rateLimitCounts from "./rateLimitCounts";
 export * as repliesInProgress from "./repliesInProgress";
+export * as resumedCalls from "./resumedCalls";
 export * as sessionRefreshes from "./sessionRefreshes";

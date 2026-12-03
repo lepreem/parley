@@ -96,6 +96,15 @@ export const envSchema = z
     MQ_URL: z.string().min(1),
     SUPABASE_URL: z.string().url(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
+    /**
+     * Ends the name of every bucket, so development keeps its files apart from
+     * production's in the one Supabase project. compose.yaml doesn't pass it
+     * on, so a deploy never has one.
+     */
+    STORAGE_BUCKET_SUFFIX: z
+      .string()
+      .regex(/^[a-z0-9-]*$/, "may hold only lowercase letters, digits and -")
+      .default(""),
     OPENROUTER_API_KEY: z.string().min(1),
     DEEPGRAM_API_KEY: z.string().min(1),
     /** YouTube captions (src/supadata). */

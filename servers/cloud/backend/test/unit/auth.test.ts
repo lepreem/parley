@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  mockGetAuthorizationUrlWithPKCE,
   mockAuthenticateWithCode,
   mockAuthenticateWithRefreshToken,
   mockRevokeSession,
 } = vi.hoisted(() => ({
+  mockGetAuthorizationUrlWithPKCE: vi.fn(),
   mockAuthenticateWithCode: vi.fn(),
   mockAuthenticateWithRefreshToken: vi.fn(),
   mockRevokeSession: vi.fn(),
@@ -15,7 +17,7 @@ vi.mock("@workos-inc/node", () => ({
     userManagement = {
       authenticateWithCode: mockAuthenticateWithCode,
       authenticateWithRefreshToken: mockAuthenticateWithRefreshToken,
-      getAuthorizationUrl: vi.fn(),
+      getAuthorizationUrlWithPKCE: mockGetAuthorizationUrlWithPKCE,
       listUsers: vi.fn(),
       revokeSession: mockRevokeSession,
     };
@@ -32,6 +34,22 @@ beforeEach(() => {
 });
 
 describe("WorkOS auth sessions", () => {
+  it("starts a sign-in with the state and verifier its callback needs", async () => {
+    const started = {
+      url: "https://workos.example/authorize",
+      state: "state-1",
+      codeVerifier: "verifier-1",
+    };
+    mockGetAuthorizationUrlWithPKCE.mockResolvedValueOnce(started);
+
+    await expect(workos.startSignIn()).resolves.toEqual(started);
+    expect(mockGetAuthorizationUrlWithPKCE).toHaveBeenCalledWith({
+      provider: "authkit",
+      redirectUri: workos.WORKOS_REDIRECT_URI,
+      clientId: process.env.WORKOS_CLIENT_ID,
+    });
+  });
+
   it("returns the user and the tokens WorkOS issued", async () => {
     mockAuthenticateWithCode.mockResolvedValueOnce({
       user: { id: userId },
@@ -39,10 +57,17 @@ describe("WorkOS auth sessions", () => {
       refreshToken: "workos-refresh-token",
     });
 
-    await expect(workos.finishSignIn("oauth-code")).resolves.toEqual({
+    await expect(
+      workos.finishSignIn("oauth-code", "verifier-1"),
+    ).resolves.toEqual({
       userId,
       accessToken: "workos-access-token",
       refreshToken: "workos-refresh-token",
+    });
+    expect(mockAuthenticateWithCode).toHaveBeenCalledWith({
+      code: "oauth-code",
+      codeVerifier: "verifier-1",
+      clientId: process.env.WORKOS_CLIENT_ID,
     });
   });
 

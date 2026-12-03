@@ -46,6 +46,8 @@ vi.mock("../../src/data/transcripts.data", async (importActual) => ({
 vi.mock("../../src/data/jobs.data", async (importActual) => ({
   ...(await importActual<typeof import("../../src/data/jobs.data")>()),
   createAudioJob: mockCreateAudioJob,
+  // The person has no copy of the video yet.
+  findOwnYoutubeJob: vi.fn(async () => null),
 }));
 
 vi.mock("../../src/message-queue/rabbitmq", () => ({
@@ -75,17 +77,14 @@ const onCall = vi.fn();
 
 const onAsyncStarted = vi.fn();
 
-/**
- * The tools of a turn answered for `tier`, on a freshly built app; with
- * `async`, for a turn that saves the background calls it makes.
- */
-async function toolsFor(tier: "free" | "guest", { async = false } = {}) {
+/** The tools of a turn answered for `tier`, on a freshly built app. */
+async function toolsFor(tier: "free" | "guest") {
   await createApp();
   return agentTools.forTurn({
     user: { userId, tier },
     conversationId,
     onCall,
-    ...(async ? { onAsyncStarted } : {}),
+    onAsyncStarted,
   });
 }
 
@@ -104,6 +103,7 @@ describe("agent tools", () => {
     expect(instructions).toContain(conversationId);
 
     expect(definitions.map((definition) => definition.name).sort()).toEqual([
+      "add_youtube_transcript",
       "create_project",
       "list_chats",
       "list_projects",
@@ -231,16 +231,8 @@ describe("agent tools", () => {
       mockPublish.mockResolvedValue(undefined);
     });
 
-    it("is offered only to a turn that can save the call", async () => {
-      const names = async (async: boolean) =>
-        (await toolsFor("free", { async })).definitions.map((d) => d.name);
-
-      expect(await names(false)).not.toContain("add_youtube_transcript");
-      expect(await names(true)).toContain("add_youtube_transcript");
-    });
-
     it("tells the turn the work started, and the model the result comes later", async () => {
-      const { run } = await toolsFor("free", { async: true });
+      const { run } = await toolsFor("free");
 
       const output = await run(
         "add_youtube_transcript",
@@ -263,7 +255,7 @@ describe("agent tools", () => {
     });
 
     it("starts nothing when the route turns the call away", async () => {
-      const { run } = await toolsFor("free", { async: true });
+      const { run } = await toolsFor("free");
 
       const output = await run(
         "add_youtube_transcript",

@@ -39,3 +39,16 @@ export async function authedHeaders(
     Cookie: await sessionCookieHeader(userId, sessionId),
   };
 }
+
+/** What /auth/login leaves in the browser that starts a sign-in. */
+export const SIGN_IN = { state: "state-test", codeVerifier: "verifier-test" };
+
+/** The cookie holding it, as the browser sends it back on the callback. */
+export function signInCookieHeader(signIn = SIGN_IN): string {
+  return `${COOKIE_KEYS.signIn}=${encodeURIComponent(JSON.stringify(signIn))}`;
+}
+
+/** The callback as WorkOS sends that browser to it. */
+export function callbackUrl(code = "test", state = SIGN_IN.state): string {
+  return `http://localhost/auth/callback?code=${code}&state=${state}`;
+}

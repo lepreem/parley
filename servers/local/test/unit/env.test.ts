@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import path from "node:path";
 import { describe, it, expect } from "vitest";
-import { apiEnvSchema, baseEnvSchema } from "../../core/env";
+import { apiEnvSchema, baseEnvSchema } from "../../src/env";
 
 const validBase = {
   DATA_DIR: "/tmp/parley",

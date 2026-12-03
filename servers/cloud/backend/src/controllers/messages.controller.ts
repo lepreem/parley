@@ -2,7 +2,6 @@
 
 import type { ChatMessage, MessagesResponse } from "@parley/contract";
 import * as data from "../data";
-import * as uploads from "../uploads/uploads";
 import * as memory from "../memory";
 import * as turns from "../chat/turn";
 import { authed } from "../middleware/auth.middleware";
@@ -26,6 +25,7 @@ function toMessageJson(
     stopped: row.stopped,
     ...(row.toolResultOf === null ? {} : { toolResultOf: row.toolResultOf }),
     sources: row.sources,
+    reasoning: row.reasoning,
     conversationId: row.conversationId,
     createdAt: row.createdAt.toISOString(),
     attachments: images,
@@ -94,7 +94,7 @@ export const handleCreateMessage = authed.createHandlers(
   (c) =>
     turns.run(
       c,
-      turns.requestFrom(
+      turns.messageInput(
         c.var,
         c.req.valid("param").conversationId,
         c.req.valid("json"),
@@ -110,14 +110,11 @@ export const handleCreateMessage = authed.createHandlers(
 export const handlePatchMessage = authed.createHandlers(
   validate("param", messageReqParamSchema),
   validate("json", messageCreateBodySchema),
-  (c) => {
-    const { conversationId, messageId } = c.req.valid("param");
-    return turns.run(
+  (c) =>
+    turns.run(
       c,
-      turns.requestFrom(c.var, conversationId, c.req.valid("json")),
-      { replacing: messageId },
-    );
-  },
+      turns.editInput(c.var, c.req.valid("param"), c.req.valid("json")),
+    ),
 );
 
 /**
@@ -135,31 +132,5 @@ export const handleStopReply = authed.createHandlers(
     return memory.repliesInProgress.stop(c.var.userId, conversationId)
       ? c.body(null, 204)
       : c.json({ message: "No reply in progress" }, 404);
-  },
-);
-
-/** DELETE /conversations/:conversationId/messages/:messageId */
-export const handleDeleteMessage = authed.createHandlers(
-  validate("param", messageReqParamSchema),
-  async (c) => {
-    const { userId } = c.var;
-    const { conversationId, messageId } = c.req.valid("param");
-
-    const result = await data.messages.deleteOwnedMessage(
-      userId,
-      conversationId,
-      messageId,
-    );
-
-    if (!result) return c.json({ message: "Message not found" }, 404);
-    // Without `onlyRole` the only other outcome is a claimed turn.
-    if (result.status !== "deleted")
-      return c.json({ message: "A response is already in progress" }, 409);
-
-    await uploads.deleteObjects(
-      userId,
-      result.imageUploadIds.map((uploadId) => ({ kind: "image", uploadId })),
-    );
-    return c.json({ message: "Message deleted" }, 200);
   },
 );

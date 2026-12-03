@@ -18,6 +18,7 @@ import type {
   ResponsesRequest,
   Usage,
 } from "@openrouter/sdk/models";
+import { untilAborted } from "@parley/server-kit/runtime/untilAborted";
 import { withTimeout } from "@parley/server-kit/runtime/withTimeout";
 import type { ReplyActivity } from "@parley/contract";
 
@@ -92,12 +93,6 @@ const WEB_TOOLS: NonNullable<ResponsesRequest["tools"]> = [
   },
 ];
 
-/**
- * How many times one turn goes back to the model with what its tools
- * answered. A model that hasn't answered by then is going round in circles.
- */
-const MAX_TOOL_ROUNDS = 8;
-
 /** A tool of Parley's own: its parameters are a JSON Schema object. */
 type FunctionToolDefinition = {
   name: string;
@@ -117,14 +112,6 @@ export type FunctionTools = {
     signal?: AbortSignal,
   ) => Promise<string>;
 };
-
-/** The model kept calling tools and never answered. */
-class TooManyToolRounds extends Error {
-  constructor() {
-    super(`The model called tools ${MAX_TOOL_ROUNDS} times without answering`);
-    this.name = "TooManyToolRounds";
-  }
-}
 
 /**
  * Without this, models were seen to answer from memory about a page they had
@@ -261,10 +248,33 @@ function replayOf(item: OutputItems): InputsUnion1 | undefined {
   }
 }
 
+/**
+ * Passes on a reply's thinking, with a break between its parts. It comes in
+ * parts (a summary's sections, or one block per step of a long think, and
+ * more in each round), each streamed without a break before the next.
+ */
+function thinkingInParts(onReasoning: ChatOptions["onReasoning"]) {
+  let started = false;
+  let partEnded = false;
+  return {
+    async delta(delta: string) {
+      if (!delta || !onReasoning) return;
+      const breakBefore = started && partEnded;
+      started = true;
+      partEnded = false;
+      await onReasoning(breakBefore ? `\n\n${delta}` : delta);
+    },
+    partDone() {
+      partEnded = true;
+    },
+  };
+}
+
 async function callModelOnce(
   sender: OpenRouter,
   responsesRequest: ResponsesRequest,
   onDelta: (delta: string) => void | Promise<void>,
+  thinking: ReturnType<typeof thinkingInParts>,
   opts: Pick<
     ChatOptions,
     "onUsage" | "onSource" | "onUnreadPage" | "onActivity"
@@ -289,7 +299,7 @@ async function callModelOnce(
     reachedCeiling: false,
   };
 
-  for await (const event of stream) {
+  for await (const event of untilAborted(stream, abortSignal)) {
     switch (event.type) {
       case "error":
         throw new Error(event.message);
@@ -303,6 +313,16 @@ async function callModelOnce(
           round.text += event.delta;
           await onDelta(event.delta);
         }
+        break;
+      // Not progress: a model can go quiet between parts of its thinking for
+      // longer than the between-chunk limit, as it can before its first token.
+      case "response.reasoning_text.delta":
+      case "response.reasoning_summary_text.delta":
+        await thinking.delta(event.delta);
+        break;
+      case "response.reasoning_text.done":
+      case "response.reasoning_summary_text.done":
+        thinking.partDone();
         break;
       case "response.output_item.added": {
         // Says only that it started: which page, and whether it opened, come
@@ -357,14 +377,20 @@ async function callModelUntilAnswered(
   tools: FunctionTools | undefined,
   opts: Pick<
     ChatOptions,
-    "onUsage" | "onSource" | "onUnreadPage" | "onActivity"
+    "onUsage" | "onSource" | "onUnreadPage" | "onActivity" | "onReasoning"
   >,
   ctx: { abortSignal: AbortSignal; markProgress: () => void },
 ): Promise<string> {
   let input = responsesRequest.input;
   let full = "";
+  const thinking = thinkingInParts(opts.onReasoning);
 
-  for (let roundNumber = 0; roundNumber < MAX_TOOL_ROUNDS; roundNumber++) {
+  // No cap on rounds: the person decides what a reply may spend, not the
+  // app (see TODO.md's note on limits). Stop or the reply's time limit ends
+  // it, checked here too, since a round of tools can finish without the
+  // model call that would notice.
+  for (;;) {
+    ctx.abortSignal.throwIfAborted();
     let roundStarted = false;
     const round = await callModelOnce(
       sender,
@@ -379,9 +405,11 @@ async function callModelUntilAnswered(
         full += delta;
         await onDelta(delta);
       },
+      thinking,
       opts,
       ctx,
     );
+    thinking.partDone();
 
     if (round.calls.length === 0 || !tools) {
       if (round.reachedCeiling && !full) throw new NoRoomToReply();
@@ -407,7 +435,6 @@ async function callModelUntilAnswered(
     }
     input = [...input, ...round.replay, ...outputs];
   }
-  throw new TooManyToolRounds();
 }
 
 export type ChatOptions = {
@@ -417,6 +444,11 @@ export type ChatOptions = {
    */
   instructions?: string | undefined;
   onDelta?: ((delta: string) => void | Promise<void>) | undefined;
+  /**
+   * Each piece of the model's thinking as it streams, ahead of the reply:
+   * its reasoning, or OpenAI's summary of it. Only a streamed call gets it.
+   */
+  onReasoning?: ((delta: string) => void | Promise<void>) | undefined;
   /**
    * What a streamed call spent, as the provider reports it. The report comes
    * after the last of the reply, so a call stopped early never gets one.
@@ -495,7 +527,15 @@ export async function complete(
     ),
     maxOutputTokens: opts.maxOutputTokens,
     reasoning: opts.reasoningEffort
-      ? { effort: opts.reasoningEffort }
+      ? {
+          effort: opts.reasoningEffort,
+          // OpenAI's models stream a summary of their hidden reasoning when
+          // no effort is set, but not when one is unless it's asked for.
+          // Asking changes how they think in nothing else.
+          ...(opts.onReasoning && opts.reasoningEffort !== "none"
+            ? { summary: "auto" as const }
+            : {}),
+        }
       : undefined,
     // `sort: "latency"` routes to the lowest time-to-first-token endpoint (no
     // load balancing); paired with the sticky sessionId, turns stay on one fast,

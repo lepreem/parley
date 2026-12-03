@@ -2,42 +2,53 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockProbe, mockDownloadAudio, mockWrite, mockPublish, mockFindJob } =
-  vi.hoisted(() => ({
-    mockProbe: vi.fn(),
-    mockDownloadAudio: vi.fn(),
-    mockWrite: vi.fn(),
-    mockPublish: vi.fn(),
-    mockFindJob: vi.fn(),
-  }));
-
-vi.mock("../../core/data", () => ({
-  jobs: { findAudioJob: mockFindJob },
+const {
+  mockProbe,
+  mockDownloadAudio,
+  mockWrite,
+  mockPublish,
+  mockFindJob,
+  mockRename,
+} = vi.hoisted(() => ({
+  mockProbe: vi.fn(),
+  mockDownloadAudio: vi.fn(),
+  mockWrite: vi.fn(),
+  mockPublish: vi.fn(),
+  mockFindJob: vi.fn(),
+  mockRename: vi.fn(),
 }));
 
-vi.mock("../../api/src/ytDlp", async (importActual) => ({
-  ...(await importActual<typeof import("../../api/src/ytDlp")>()),
+vi.mock("../../src/data", () => ({
+  jobs: { findAudioJob: mockFindJob },
+  attachments: { renameAttachment: mockRename },
+}));
+
+vi.mock("../../src/ytDlp", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/ytDlp")>()),
   probe: mockProbe,
   downloadAudio: mockDownloadAudio,
 }));
 
-vi.mock("../../core/files", () => ({
+vi.mock("../../src/files", () => ({
   MAX_AUDIO_BYTES: 1_000,
   write: mockWrite,
 }));
 
-vi.mock("../../core/message-queue/messageQueue", async (importActual) => ({
+vi.mock("../../src/message-queue/messageQueue", async (importActual) => ({
   ...(await importActual<
-    typeof import("../../core/message-queue/messageQueue")
+    typeof import("../../src/message-queue/messageQueue")
   >()),
   queues: (
-    await importActual<typeof import("../../core/message-queue/messageQueue")>()
+    await importActual<typeof import("../../src/message-queue/messageQueue")>()
   ).queues,
   publish: mockPublish,
 }));
 
-import { YtDlpError } from "../../api/src/ytDlp";
-import { fetchCaptions, handleYoutubeFetch } from "../../api/src/youtubeFetch";
+import { YtDlpError } from "../../src/ytDlp";
+import {
+  fetchCaptions,
+  handleYoutubeFetch,
+} from "../../src/transcription/youtubeFetch";
 import * as jobCancellation from "@parley/server-kit/transcription/jobCancellation";
 
 const job = {
@@ -79,6 +90,7 @@ beforeEach(() => {
   mockWrite.mockResolvedValue(undefined);
   mockPublish.mockResolvedValue(undefined);
   mockFindJob.mockResolvedValue({ audioUploadId: job.audioUploadId });
+  mockRename.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -137,6 +149,45 @@ describe("handleYoutubeFetch for a deleted job", () => {
 
     expect(mockDownloadAudio).not.toHaveBeenCalled();
     expect(mockPublish).not.toHaveBeenCalled();
+  });
+});
+
+describe("handleYoutubeFetch naming the source", () => {
+  it("names it after the video, from the metadata the audio fetch reads", async () => {
+    mockProbe.mockResolvedValue({ title: "Me at the zoo " });
+
+    await handleYoutubeFetch(job);
+
+    expect(mockRename).toHaveBeenCalledWith(job.audioUploadId, "Me at the zoo");
+    expect(mockProbe).toHaveBeenCalledTimes(1);
+  });
+
+  it("names it from the captions' look at the video too", async () => {
+    fetchMock.mockResolvedValue(captionsAnswer("All right"));
+    mockProbe.mockResolvedValue({
+      title: "Me at the zoo",
+      subtitles: { en: [{ ext: "json3", url: "https://captions.example" }] },
+    });
+
+    await handleYoutubeFetch({ ...job, useCaptionsIfAvailable: true });
+
+    expect(mockRename).toHaveBeenCalledWith(job.audioUploadId, "Me at the zoo");
+    expect(published("caption_transcript")).toHaveLength(1);
+  });
+
+  it("keeps the placeholder when the video has no title", async () => {
+    await handleYoutubeFetch(job);
+
+    expect(mockRename).not.toHaveBeenCalled();
+  });
+
+  it("still fetches when naming fails", async () => {
+    mockProbe.mockResolvedValue({ title: "Me at the zoo" });
+    mockRename.mockRejectedValue(new Error("database is locked"));
+
+    await handleYoutubeFetch(job);
+
+    expect(published("transcribe")).toHaveLength(1);
   });
 });
 

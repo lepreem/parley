@@ -200,6 +200,21 @@ There are two kinds of stream, and both are read with fetch, not EventSource
 | Event names and payloads                   | `ReplyStreamEvents`, `ServerEvents` in `@parley/contract` |
 | The client side                            | `client/src/sse/`                                         |
 
+## Signing in
+
+`/auth/login` sends the browser to WorkOS and leaves it a ten-minute
+`sign_in` cookie holding two secrets WorkOS made for this sign-in: a `state`
+and a PKCE verifier (`auth.startSignIn`). `/auth/callback` signs someone in
+only when the `state` WorkOS hands back matches the cookie, and WorkOS trades
+the code for a session only when given the verifier. So a callback link works
+in the browser that started the sign-in and nowhere else: sent to another
+person, it can't sign them in to the sender's account. A callback that is
+refused goes back to the client with `?sign_in=failed`, which says so.
+
+One cost: a sign-in that doesn't start at `/auth/login` arrives with no
+cookie and is refused. That would include one WorkOS starts itself, such as
+its dashboard's "impersonate user".
+
 ## Guests
 
 Someone can chat without an account. A guest is a user like any other, on the
@@ -246,6 +261,22 @@ Production is one VPS running `servers/cloud/compose.yaml` with
 `api` runs as a single instance behind Caddy. Its port is fixed and known
 (`PORT`, which also carries its event stream) because Caddy dials it. Do not
 randomize it.
+
+A deploy stops the old container before starting the new one. On SIGTERM
+the API stops listening, then gives replies being written 20 seconds to
+finish and stops the rest as the stop button would, so each is saved with
+what it has and its conversation is free (`onShutdown` in `src/index.ts`).
+The whole shutdown has 30 seconds, and `stop_grace_period` in `compose.yaml`
+has to stay above that or Docker kills the container mid-reply. A reply cut
+off by a real crash is still lost, and its conversation refuses messages
+until the claim's ten-minute lease runs out. A background tool's result being
+answered is waited for the same way (`memory.resumedCalls`); one not started
+is left for the next sweep.
+
+Stopping a reply, by the stop button, a time limit or shutdown, doesn't rely
+on `fetch` honouring its abort signal: Node's stops following it once the
+request has been garbage collected, seconds into a stream
+(`untilAborted` in `@parley/server-kit`).
 
 Everything in `src/memory/` (`memory.<what>` in the code) lives in the
 process that wrote it: the model lists, the history text below, the rate

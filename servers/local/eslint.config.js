@@ -7,7 +7,7 @@ import helperImportOwner from "./eslint-rules/helperImportOwner.js";
 import publicModuleEntry from "./eslint-rules/publicModuleEntry.js";
 
 const messageQueueDirectory = fileURLToPath(
-  new URL("./core/message-queue", import.meta.url),
+  new URL("./src/message-queue", import.meta.url),
 );
 
 const local = (name) => fileURLToPath(new URL(`./${name}`, import.meta.url));
@@ -17,17 +17,17 @@ const local = (name) => fileURLToPath(new URL(`./${name}`, import.meta.url));
  * `files.delete()`. An index stands for its whole folder: `data.jobs.…`.
  */
 const namespaceModules = [
-  { file: local("core/data/index"), name: "data" },
-  ...readdirSync(local("core/data"))
+  { file: local("src/data/index"), name: "data" },
+  ...readdirSync(local("src/data"))
     .filter((file) => file.endsWith(".data.ts"))
     .map((file) => ({
-      file: local(`core/data/${file.slice(0, -3)}`),
+      file: local(`src/data/${file.slice(0, -3)}`),
       name: file.slice(0, -".data.ts".length),
     })),
-  { file: local("core/files"), name: "files" },
-  { file: local("core/message-queue/messageQueue"), name: "mq" },
-  { file: local("api/src/memory/index"), name: "memory" },
-  { file: local("api/src/ytDlp"), name: "ytDlp" },
+  { file: local("src/files"), name: "files" },
+  { file: local("src/message-queue/messageQueue"), name: "mq" },
+  { file: local("src/memory/index"), name: "memory" },
+  { file: local("src/ytDlp"), name: "ytDlp" },
   {
     specifier: "@parley/server-kit/transcription/jobCancellation",
     name: "jobCancellation",
@@ -41,7 +41,7 @@ const namespaceModules = [
 const dbClientRestriction = {
   patterns: [
     {
-      group: ["**/core/db"],
+      group: ["**/db", "./db"],
       importNames: ["db"],
       message:
         "Table access belongs in a *.data.ts module — import a function from one instead of the db client. Schema imports (tables, enums) and migrateDb/closeDb are fine.",
@@ -49,7 +49,7 @@ const dbClientRestriction = {
     {
       group: ["**/data/*.data"],
       message:
-        "Import * as data from core/data and call data.<table>.<operation>(), so the call reads as a database operation.",
+        "Import * as data from src/data and call data.<table>.<operation>(), so the call reads as a database operation.",
     },
   ],
 };
@@ -88,18 +88,18 @@ export default defineConfig([
   },
   {
     // Data modules are where table access lives.
-    files: ["core/**/*.data.ts"],
+    files: ["src/data/*.data.ts"],
     rules: { "no-restricted-imports": "off" },
   },
   {
     files: ["**/*.data.ts"],
-    ignores: ["core/**/*.data.ts"],
+    ignores: ["src/data/*.data.ts"],
     rules: {
       "no-restricted-syntax": [
         "error",
         {
           selector: "Program",
-          message: "Data modules must live under core/.",
+          message: "Data modules must live under src/data.",
         },
       ],
     },

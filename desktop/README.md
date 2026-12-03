@@ -77,4 +77,4 @@ page links to the latest release's files by name, so those names
 (`artifactName` in `electron-builder.yml`) and `DownloadPage.tsx` move together.
 
 A new ffmpeg-static or yt-dlp needs its pinned sha256s updated
-(`servers/local/core/ai/decodeAudio.ts`, `scripts/stage.mts`).
+(`servers/local/src/ai/transcription/decodeAudio.ts`, `scripts/stage.mts`).

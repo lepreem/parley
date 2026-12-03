@@ -11,8 +11,8 @@ import {
   chatAI,
   chatImageInput,
   generateTitle,
-} from "../../core/ai/ai_chat_client";
-import { claudeCode } from "../../core/ai/claudeCode.adapter";
+} from "../../src/ai/chat/ai_chat_client";
+import { claudeCode } from "../../src/ai/chat/claudeCode.adapter";
 
 /** Claude Code's quick model, as its catalog names it for the app's own jobs. */
 const HELPER = { model: "haiku", effort: "none" } as const;

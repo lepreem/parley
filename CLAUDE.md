@@ -15,6 +15,15 @@ In the sandbox, run it as `SKIP_INSTALL_SIMPLE_GIT_HOOKS=1 bun install`: the roo
 
 Remove a finished worktree with `git worktree remove ../summarizer-<feature>`, not by deleting the folder.
 
+## Porting cloud changes to local
+
+`servers/local` is ported from the cloud server by hand, and both keep their code in `src/` under the same folder names. The `local-synced` tag is the last cloud commit that was ported, so what's left is:
+
+    git log --no-merges local-synced..main -- servers/cloud
+    git diff -M local-synced..main -- servers/cloud
+
+Some of it is already in local, where a commit changed both servers, and some is cloud-only on purpose (accounts, guests, tiers, storage, scaling). Chat context handling is never ported: Claude Code and Codex own it. When the port is done, move the tag to the `main` commit it covered, with `git tag -f -a local-synced <commit>`.
+
 ## Checks
 
 `bun run knip` from the root finds unused files, exports and dependencies. Open work is in [TODO.md](TODO.md).

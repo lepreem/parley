@@ -377,6 +377,103 @@ describe("chatAI", () => {
     expect(onUsage).toHaveBeenCalledWith(usage);
   });
 
+  it("passes on the model's thinking, a break between its parts, apart from the reply", async () => {
+    mockResponsesSend.mockResolvedValueOnce(
+      (async function* () {
+        yield {
+          type: "response.reasoning_summary_text.delta",
+          delta: "**Plan**",
+        };
+        yield {
+          type: "response.reasoning_summary_text.delta",
+          delta: " first",
+        };
+        yield { type: "response.reasoning_summary_text.done", text: "" };
+        yield { type: "response.reasoning_text.delta", delta: "then this" };
+        yield { type: "response.reasoning_text.delta", delta: "" };
+        yield textDelta("answer");
+      })(),
+    );
+    const onReasoning = vi.fn();
+    const onDelta = vi.fn();
+
+    const reply = await chat.complete(
+      MODEL_ID,
+      [{ role: "user", content: "yo" }],
+      { onDelta, onReasoning, tier: "free" },
+    );
+
+    expect(reply).toBe("answer");
+    expect(onReasoning.mock.calls).toEqual([
+      ["**Plan**"],
+      [" first"],
+      ["\n\nthen this"],
+    ]);
+    expect(onDelta.mock.calls).toEqual([["answer"]]);
+  });
+
+  it("breaks between the thinking of one round and the next", async () => {
+    mockResponsesSend
+      .mockResolvedValueOnce(
+        (async function* () {
+          yield { type: "response.reasoning_text.delta", delta: "Rename it." };
+          yield {
+            type: "response.output_item.done",
+            item: {
+              type: "function_call",
+              id: "item-1",
+              callId: "call-1",
+              name: "rename",
+              arguments: "{}",
+            },
+          };
+        })(),
+      )
+      .mockResolvedValueOnce(
+        (async function* () {
+          yield { type: "response.reasoning_text.delta", delta: "Done." };
+          yield textDelta("Renamed.");
+        })(),
+      );
+    const onReasoning = vi.fn();
+
+    await chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
+      onDelta: () => {},
+      onReasoning,
+      tools: {
+        definitions: [],
+        instructions: "",
+        run: async () => "ok",
+      },
+      tier: "free",
+    });
+
+    expect(onReasoning.mock.calls).toEqual([["Rename it."], ["\n\nDone."]]);
+  });
+
+  it("asks for a summary of the thinking when an effort is set, but not for none", async () => {
+    const summaryOf = async (reasoningEffort: "high" | "none") => {
+      mockResponsesSend.mockResolvedValueOnce(
+        (async function* () {
+          yield textDelta("hi");
+        })(),
+      );
+      await chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
+        onDelta: () => {},
+        onReasoning: () => {},
+        reasoningEffort,
+        tier: "free",
+      });
+      return mockResponsesSend.mock.lastCall?.[0].responsesRequest.reasoning;
+    };
+
+    expect(await summaryOf("high")).toEqual({
+      effort: "high",
+      summary: "auto",
+    });
+    expect(await summaryOf("none")).toEqual({ effort: "none" });
+  });
+
   it("names the pages behind a reply, and the ones it couldn't read", async () => {
     mockResponsesSend.mockResolvedValueOnce(
       (async function* () {
@@ -638,7 +735,38 @@ describe("chatAI with Parley's own tools", () => {
     ]);
   });
 
-  it("gives up on a model that keeps calling tools without answering", async () => {
+  it("goes back to the model for as long as it calls tools", async () => {
+    const callRounds = 20;
+    let sent = 0;
+    mockResponsesSend.mockImplementation(async () => {
+      sent += 1;
+      const round = sent;
+      return (async function* () {
+        if (round <= callRounds) {
+          yield functionCall(`call_${round}`, "rename_chat", {});
+        } else {
+          yield textDelta("Done at last.");
+        }
+      })();
+    });
+
+    const reply = await chat.complete(
+      MODEL_ID,
+      [{ role: "user", content: "yo" }],
+      {
+        tier: "free",
+        onDelta: () => {},
+        tools: tools(async () => "{}"),
+      },
+    );
+
+    expect(reply).toBe("Done at last.");
+    expect(mockResponsesSend).toHaveBeenCalledTimes(callRounds + 1);
+  });
+
+  it("stops a model that keeps calling tools when the reply is stopped", async () => {
+    const stop = new AbortController();
+    let calls = 0;
     mockResponsesSend.mockImplementation(async () =>
       (async function* () {
         yield functionCall("again", "rename_chat", {});
@@ -649,10 +777,15 @@ describe("chatAI with Parley's own tools", () => {
       chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
         tier: "free",
         onDelta: () => {},
-        tools: tools(async () => "{}"),
+        signal: stop.signal,
+        tools: tools(async () => {
+          calls += 1;
+          if (calls === 5) stop.abort();
+          return "{}";
+        }),
       }),
-    ).rejects.toThrow("without answering");
-    expect(mockResponsesSend).toHaveBeenCalledTimes(8);
+    ).rejects.toThrow();
+    expect(calls).toBe(5);
   });
 
   it("offers no tools to a call that doesn't stream, such as a title's", async () => {
@@ -674,8 +807,9 @@ type SendOptions = { signal: AbortSignal };
 
 /**
  * Waits `milliseconds` (forever when omitted), rejecting with the abort reason
- * once `signal` aborts — how the real SDK's request and stream behave. chatAI
- * relies on that, so a mock that ignored the signal would hide a regression.
+ * once `signal` aborts: how the real SDK's request behaves, and its stream
+ * too until the request is garbage collected. After that the stream ignores
+ * the signal, which `deafStream` below stands in for.
  */
 function abortableWait(signal: AbortSignal, milliseconds?: number) {
   return new Promise<void>((resolve, reject) => {
@@ -811,6 +945,27 @@ describe("chatAI timeouts", () => {
     await expect(streamChat()).resolves.toBe("cut off");
   });
 
+  it("doesn't count thinking as progress towards the between-chunk limit", async () => {
+    mockResponsesSend.mockImplementationOnce(
+      async (_request: unknown, { signal }: SendOptions) =>
+        (async function* () {
+          yield { type: "response.reasoning_text.delta", delta: "hmm" };
+          await abortableWait(signal, 2 * BETWEEN_CHUNKS_TIMEOUT_MS);
+          yield textDelta("answer");
+        })(),
+    );
+    const outcome = track(
+      chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
+        tier: "free",
+        onDelta: () => {},
+        onReasoning: () => {},
+      }),
+    );
+
+    await vi.advanceTimersByTimeAsync(2 * BETWEEN_CHUNKS_TIMEOUT_MS);
+    expect(outcome.value).toBe("answer");
+  });
+
   it("keeps waiting for the first token after an empty chunk", async () => {
     mockResponsesSend.mockImplementationOnce(
       async (_request: unknown, { signal }: SendOptions) =>
@@ -868,6 +1023,87 @@ describe("chatAI timeouts", () => {
       timedOut("Operation took longer than 480000 ms"),
     );
     expect(TOTAL_TIMEOUT_MS).toBeLessThan(CLAIM_LEASE_MS);
+  });
+
+  /**
+   * Node's fetch stops following the signal once the Request object has been
+   * garbage collected, seconds into a streamed reply: the stream then runs on
+   * whatever is aborted. These streams ignore the signal from the start.
+   */
+  describe("when the stream ignores the abort signal", () => {
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    /** Sends a "." every `everyMs`, for ever, and records being closed. */
+    function deafStream(everyMs: number) {
+      const state = { closed: false };
+      const stream = {
+        [Symbol.asyncIterator]: () => ({
+          async next() {
+            await wait(everyMs);
+            return { done: false as const, value: textDelta(".") };
+          },
+          async return() {
+            state.closed = true;
+            return { done: true as const, value: undefined };
+          },
+        }),
+      };
+      return { state, stream };
+    }
+
+    it("still ends a stream that never stops sending", async () => {
+      const { stream, state } = deafStream(10_000);
+      mockResponsesSend.mockResolvedValueOnce(stream);
+      const outcome = track(streamChat());
+
+      await vi.advanceTimersByTimeAsync(TOTAL_TIMEOUT_MS);
+
+      expect(outcome.value).toEqual(
+        timedOut("Operation took longer than 480000 ms"),
+      );
+      // Closing it is what ends the request, so the provider stops writing.
+      expect(state.closed).toBe(true);
+    });
+
+    it("still gives up on a stream that goes quiet", async () => {
+      // Quiet for longer than the limit between chunks.
+      const { stream, state } = deafStream(BETWEEN_CHUNKS_TIMEOUT_MS * 10);
+      mockResponsesSend.mockResolvedValueOnce(stream);
+      const outcome = track(streamChat());
+
+      await vi.advanceTimersByTimeAsync(BETWEEN_CHUNKS_TIMEOUT_MS * 10);
+      expect(outcome.settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(BETWEEN_CHUNKS_TIMEOUT_MS);
+
+      expect(outcome.value).toEqual(timedOut("No progress for 30000 ms"));
+      expect(state.closed).toBe(true);
+    });
+
+    it("still stops for the caller, and hands on nothing more after it", async () => {
+      const { stream, state } = deafStream(1_000);
+      mockResponsesSend.mockResolvedValueOnce(stream);
+      const stop = new AbortController();
+      const stopped = new Error("The reply was stopped");
+      const deltas: string[] = [];
+      const outcome = track(
+        chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
+          onDelta: (delta) => void deltas.push(delta),
+          signal: stop.signal,
+          tier: "free",
+        }),
+      );
+
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(deltas).toEqual([".", ".", "."]);
+      stop.abort(stopped);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(outcome.value).toBe(stopped);
+      expect(state.closed).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(deltas).toEqual([".", ".", "."]);
+    });
   });
 
   it("gives up on a title that never arrives", async () => {

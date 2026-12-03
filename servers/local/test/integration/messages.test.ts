@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
@@ -12,10 +12,10 @@ import {
   ChatMessages,
   Conversations,
   db,
-} from "../../core/db";
+} from "../../src/db";
 import { deleteAllRows } from "../helpers/inMemoryDb";
-import { CLAIM_LEASE_MS } from "../../core/data/conversations.data";
-import * as messages from "../../core/data/messages.data";
+import { CLAIM_LEASE_MS } from "../../src/data/conversations.data";
+import * as messages from "../../src/data/messages.data";
 
 const conversationId = randomUUID();
 
@@ -56,7 +56,6 @@ describe("message order", () => {
       conversationId,
       newMessageContentCharCount: 0,
       newTranscriptUploadIds: [],
-      transcriptSeparatorCharCount: 2,
       maximumContextCharCount: 100_000,
       maximumMessageCount: 2,
       maximumImageCount: 0,

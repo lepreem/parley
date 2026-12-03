@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
 // Small limits, so the oversized bodies below are kilobytes, not megabytes.
-vi.mock("../../core/files", async (importActual) => ({
-  ...(await importActual<typeof import("../../core/files")>()),
+vi.mock("../../src/files", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/files")>()),
   MAX_IMAGE_BYTES: 1024,
 }));
 
@@ -17,10 +17,10 @@ import {
   ChatMessages,
   Conversations,
   db,
-} from "../../core/db";
-import * as files from "../../core/files";
-import { MAX_IMAGE_BYTES } from "../../core/files";
-import { createApp } from "../../api/app";
+} from "../../src/db";
+import * as files from "../../src/files";
+import { MAX_IMAGE_BYTES } from "../../src/files";
+import { createApp } from "../../src/app";
 import { originHeaders } from "../helpers/headers";
 import { deleteAllRows } from "../helpers/inMemoryDb";
 

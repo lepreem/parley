@@ -23,6 +23,15 @@ The skeleton is in: a project groups chats and gives them instructions
 4. **Projects on the local server.** Cloud only for now
    (`Server.projects` in the client).
 
+## Limits
+
+Agent tool calls have no cap since 2026-11-30: a reply goes back to the model
+as many times as its tools ask (`src/ai/chat/completion.ts`), and a reply to
+a background tool's result can start more. Stop ends a reply as usual. To
+discuss: limits in general, which to loosen, and usage buckets the person
+manages instead, then the context and
+attachment caps in `src/chat/plan.ts`.
+
 ## Message latency
 
 Every turn logs its timings ("Message preparation operation completed",
@@ -36,10 +45,10 @@ to first token (median 1.76 s) far ahead of everything the server does.
    because the database makes its id; with ids made in the app the rest can
    go at once, or in one statement with CTEs.
 3. **`done` waits for the title** on a conversation's first turn
-   (`answerTurn`, `src/chat/turn.ts`). Save the turn without it, write the
+   (`writeReply`, `src/chat/reply.ts`). Save the turn without it, write the
    title when it arrives, and push it to the client.
 4. **An edit deletes dropped images from storage before it streams**
-   (`rewindTo`). The ledger already marks them deleted and the sweep removes
+   (`rewind`, `src/chat/turn.ts`). The ledger already marks them deleted and the sweep removes
    leftovers, so the storage call can run after the stream starts.
 5. **Re-signed image URLs are saved before the model call starts**
    (`resolveImageAttachmentUrls`). Only conversations reopened after ~7 days;
@@ -70,10 +79,13 @@ since only a link they already have is checked.
 
 - **The daily limit** (`youtubeDaily`) counts every video added, cached or
   not. Stop counting the cached ones once they're shown as free.
-- **Later, maybe: search by title.** Parley stores no titles (a source is
-  "YouTube audio"), and getting them means asking YouTube or a service that
-  does. A browsable list would also show unlisted videos someone added, so
-  it should only show public ones.
+- **Later, maybe: search by title.** The cloud names a video's source from
+  its transcript, not its real title (the local server has the real one,
+  from yt-dlp); real titles mean asking YouTube or a service that does, like
+  Supadata's video metadata. A browsable list would also show unlisted videos
+  someone added, so it should only show public ones.
+- **The paste banner** names a video by its id (`youtube/<id>`). The same
+  check could give the name of one Parley already has.
 
 ## YouTube audio in the cloud
 
@@ -119,11 +131,6 @@ and the database pool. What's left:
   (`api-2`, with its own alias), both listed as upstreams in
   `deploy/parley.caddy`, and `API_INSTANCES=2`. Check the VPS has the memory
   for another 768 MB.
-- **Fewer connections each.** The deployed API's 7 database connections are
-  split between instances, so two get 3 each where a message turn fires 5
-  queries at once. Needing a second instance means having real users, so fix
-  it then by paying for Supabase: production on its own project, off the dev
-  one, so the deployed API doesn't share the pooler's 15 with development.
 - **The old captions queue.** `yt_fetch_captions` was replaced by
   `yt_fetch_captions_single_consumer`. Delete the old one from each broker
   right after this deploys, whatever is left in it

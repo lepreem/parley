@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
@@ -11,12 +11,12 @@ vi.mock("../../core/db", async () =>
 // first built, which is after this.
 process.env.ALLOWED_HOSTS = "macbook.tail1234.ts.net";
 
-import { createApp } from "../../api/app";
+import { createApp } from "../../src/app";
 import {
   forPhone,
   forThisMachine,
   receivePhoneAccess,
-} from "../../api/src/allowedHosts";
+} from "../../src/allowedHosts";
 
 async function request(url: string, init: RequestInit = {}) {
   return forThisMachine(await createApp())(new Request(url, init));

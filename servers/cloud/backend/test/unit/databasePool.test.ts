@@ -15,7 +15,7 @@ describe("database pool", () => {
     ).toBeLessThanOrEqual(SESSION_POOLER_CLIENT_LIMIT);
   });
 
-  it.each([1, 2, 3, 7])(
+  it.each([1, 2, 3, 7, 14])(
     "keeps %i instances within the deployed API's share",
     (instances) => {
       expect(databasePool(instances).size * instances).toBeLessThanOrEqual(
@@ -28,7 +28,7 @@ describe("database pool", () => {
     expect(() => databasePool(DEPLOYED_API_CONNECTIONS + 1)).toThrow();
   });
 
-  it.each([1, 2, 7])(
+  it.each([1, 2, 7, 14])(
     "never warms more connections than %i instances' pool holds",
     (instances) => {
       const pool = databasePool(instances);

@@ -4,7 +4,7 @@ const {
   mockFindAudioJob,
   mockFindJobsPage,
   mockDeleteAudioJob,
-  mockFindTranscripts,
+  mockFindJobTranscript,
   mockDeleteFiles,
   mockFileExists,
   mockReadFile,
@@ -14,18 +14,18 @@ const {
   mockFindAudioJob: vi.fn(),
   mockFindJobsPage: vi.fn(),
   mockDeleteAudioJob: vi.fn(),
-  mockFindTranscripts: vi.fn(),
+  mockFindJobTranscript: vi.fn(),
   mockDeleteFiles: vi.fn(),
 }));
 
-vi.mock("../../core/db", async () => ({
+vi.mock("../../src/db", async () => ({
   db: {},
   ...(await import("../helpers/dbTableStubs")).tableStubs,
 }));
 
-vi.mock("../../core/data/jobs.data", async (importActual) => {
+vi.mock("../../src/data/jobs.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/jobs.data")>();
+    await importActual<typeof import("../../src/data/jobs.data")>();
   return {
     ...actual,
     findAudioJob: mockFindAudioJob,
@@ -34,16 +34,16 @@ vi.mock("../../core/data/jobs.data", async (importActual) => {
   };
 });
 
-vi.mock("../../core/data/transcripts.data", async (importActual) => {
+vi.mock("../../src/data/transcripts.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/transcripts.data")>();
+    await importActual<typeof import("../../src/data/transcripts.data")>();
   return {
     ...actual,
-    findTranscripts: mockFindTranscripts,
+    findJobTranscript: mockFindJobTranscript,
   };
 });
 
-vi.mock("../../core/message-queue/messageQueue", () => {
+vi.mock("../../src/message-queue/messageQueue", () => {
   const queues = {
     TRANSCRIBE: "transcribe",
     TRANSCRIBE_DONE: "transcribe_done",
@@ -58,8 +58,8 @@ vi.mock("../../core/message-queue/messageQueue", () => {
   };
 });
 
-vi.mock("../../core/files", async (importActual) => {
-  const actual = await importActual<typeof import("../../core/files")>();
+vi.mock("../../src/files", async (importActual) => {
+  const actual = await importActual<typeof import("../../src/files")>();
   return {
     ...actual,
     delete: mockDeleteFiles,
@@ -68,7 +68,7 @@ vi.mock("../../core/files", async (importActual) => {
   };
 });
 
-import { createApp } from "../../api/app";
+import { createApp } from "../../src/app";
 import { originHeaders } from "../helpers/headers";
 
 const audioUploadId = "550e8400-e29b-41d4-a716-446655440000";
@@ -86,7 +86,7 @@ const audioJob = {
 beforeEach(() => {
   vi.clearAllMocks();
   mockFindAudioJob.mockResolvedValue(audioJob);
-  mockFindTranscripts.mockResolvedValue(new Map());
+  mockFindJobTranscript.mockResolvedValue(null);
   mockDeleteAudioJob.mockResolvedValue(true);
   mockDeleteFiles.mockResolvedValue(undefined);
   mockFileExists.mockResolvedValue(true);
@@ -123,6 +123,7 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
       source: "audio",
       status: "processing",
       transcript: null,
+      durationSeconds: null,
       error: null,
       youtubeVideoId: null,
     });
@@ -130,9 +131,10 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
 
   it("returns the transcript once the job has completed", async () => {
     mockFindAudioJob.mockResolvedValueOnce(audioJob);
-    mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "the full transcript text"]]),
-    );
+    mockFindJobTranscript.mockResolvedValueOnce({
+      content: "the full transcript text",
+      durationSeconds: 19.5,
+    });
 
     const res = await (
       await createApp()
@@ -146,17 +148,19 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
       source: "audio",
       status: "completed",
       transcript: "the full transcript text",
+      durationSeconds: 19.5,
       error: null,
       youtubeVideoId: null,
     });
-    expect(mockFindTranscripts).toHaveBeenCalledWith([audioUploadId]);
+    expect(mockFindJobTranscript).toHaveBeenCalledWith(audioUploadId);
   });
 
   it("revalidates an unchanged completed transcript with an ETag", async () => {
     mockFindAudioJob.mockResolvedValue(audioJob);
-    mockFindTranscripts.mockResolvedValue(
-      new Map([[audioUploadId, "the full transcript text"]]),
-    );
+    mockFindJobTranscript.mockResolvedValue({
+      content: "the full transcript text",
+      durationSeconds: 19.5,
+    });
     const app = await createApp();
     const url = `http://localhost/jobs/transcribe/${audioUploadId}`;
 
@@ -178,7 +182,7 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
 
   it("reports no transcript while the job hasn't produced one", async () => {
     mockFindAudioJob.mockResolvedValueOnce({ ...audioJob, status: "queued" });
-    mockFindTranscripts.mockResolvedValueOnce(new Map());
+    mockFindJobTranscript.mockResolvedValueOnce(null);
 
     const res = await (
       await createApp()
@@ -191,7 +195,7 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
 
   it("degrades to a null transcript when the transcript read fails", async () => {
     mockFindAudioJob.mockResolvedValueOnce(audioJob);
-    mockFindTranscripts.mockRejectedValueOnce(new Error("db exploded"));
+    mockFindJobTranscript.mockRejectedValueOnce(new Error("db exploded"));
 
     const res = await (
       await createApp()
@@ -205,6 +209,7 @@ describe("GET /jobs/transcribe/:audioUploadId", () => {
       source: "audio",
       status: "completed",
       transcript: null,
+      durationSeconds: null,
       error: null,
       youtubeVideoId: null,
     });

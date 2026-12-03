@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
-import { createApp } from "../../api/app";
-import { EVERYONE, eventHub } from "../../api/src/sse/hub";
+import { createApp } from "../../src/app";
+import { EVERYONE, eventHub } from "../../src/sse/hub";
 
 describe("GET /events", () => {
   it("streams job updates to a page the app trusts", async () => {

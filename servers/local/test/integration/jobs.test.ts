@@ -2,20 +2,20 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
-import { AudioTranscriptionJobs, db } from "../../core/db";
+import { AudioTranscriptionJobs, db } from "../../src/db";
 import { deleteAllRows } from "../helpers/inMemoryDb";
-import * as jobs from "../../core/data/jobs.data";
+import * as jobs from "../../src/data/jobs.data";
 
 async function createJob() {
   const audioUploadId = randomUUID();
   await jobs.createAudioJob({
     audioUploadId,
     source: "youtube",
-    fileName: "YouTube audio",
+    fileName: "YouTube video dQw4w9WgXcQ",
     mimeType: null,
     sizeBytes: 0,
   });
@@ -176,7 +176,7 @@ describe("audio jobs", () => {
       await jobs.createAudioJob({
         audioUploadId: youtubeJob,
         source: "youtube",
-        fileName: "YouTube audio",
+        fileName: "YouTube video dQw4w9WgXcQ",
         mimeType: null,
         sizeBytes: 0,
         youtubeVideoId: "dQw4w9WgXcQ",
