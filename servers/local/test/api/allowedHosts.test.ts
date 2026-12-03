@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
@@ -8,8 +8,8 @@ vi.mock("../../core/db", async () =>
 // first built, which is after this.
 process.env.ALLOWED_HOSTS = "macbook.tail1234.ts.net";
 
-import { createApp } from "../../api/app";
-import { receivePhoneAccess } from "../../api/src/allowedHosts";
+import { createApp } from "../../src/app";
+import { receivePhoneAccess } from "../../src/allowedHosts";
 
 async function request(url: string, init: RequestInit = {}) {
   return (await createApp()).request(url, init);

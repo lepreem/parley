@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getBaseEnv } from "../../core/env";
-import { modelFile } from "../../core/ai/modelFiles";
+import { getBaseEnv } from "../../src/env";
+import { modelFile } from "../../src/ai/transcription/modelFiles";
 
 const mockFetch = vi.fn<typeof fetch>();
 

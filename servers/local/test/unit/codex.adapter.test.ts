@@ -10,9 +10,9 @@ const { mockSpawn } = vi.hoisted(() => ({ mockSpawn: vi.fn() }));
 
 vi.mock("node:child_process", () => ({ spawn: mockSpawn }));
 
-import { codex } from "../../core/ai/codex.adapter";
-import { CHAT_INSTRUCTIONS } from "../../core/ai/chatAdapter";
-import type { ChatRunOptions } from "../../core/ai/chatAdapter";
+import { codex } from "../../src/ai/chat/codex.adapter";
+import { CHAT_INSTRUCTIONS } from "../../src/ai/chat/chatAdapter";
+import type { ChatRunOptions } from "../../src/ai/chat/chatAdapter";
 
 /** A model in Codex's catalog, as `model/list` describes it. */
 const codexModel = (id: string, extra: Record<string, unknown> = {}) => ({

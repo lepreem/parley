@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
@@ -12,10 +12,10 @@ import {
   ChatMessageAttachmentLinks,
   Conversations,
   db,
-} from "../../core/db";
-import * as attachments from "../../core/data/attachments.data";
-import * as images from "../../core/data/images.data";
-import * as messages from "../../core/data/messages.data";
+} from "../../src/db";
+import * as attachments from "../../src/data/attachments.data";
+import * as images from "../../src/data/images.data";
+import * as messages from "../../src/data/messages.data";
 import { deleteAllRows } from "../helpers/inMemoryDb";
 
 const imageUploadId = randomUUID();

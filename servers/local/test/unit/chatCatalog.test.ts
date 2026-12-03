@@ -9,11 +9,11 @@ const { mockConnectChat, mockSettingsFiles, mockSend } = vi.hoisted(() => ({
   mockSend: vi.fn(),
 }));
 
-vi.mock("../../core/ai/ai_chat_client", () => ({
+vi.mock("../../src/ai/chat/ai_chat_client", () => ({
   connectChat: mockConnectChat,
   chatSettingsFiles: mockSettingsFiles,
 }));
-vi.mock("../../api/src/sse/hub", () => ({
+vi.mock("../../src/sse/hub", () => ({
   EVERYONE: "everyone",
   eventHub: { send: mockSend },
 }));
@@ -46,7 +46,7 @@ afterAll(async () => {
 });
 
 async function freshCatalog() {
-  const { chatCatalog } = await import("../../api/src/memory/chatCatalog");
+  const { chatCatalog } = await import("../../src/memory/chatCatalog");
   return chatCatalog;
 }
 

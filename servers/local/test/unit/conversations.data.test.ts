@@ -7,12 +7,12 @@ const { mockUpdate, mockSet, mockWhere, mockReturning } = vi.hoisted(() => ({
   mockReturning: vi.fn(),
 }));
 
-vi.mock("../../core/db", async () => ({
+vi.mock("../../src/db", async () => ({
   db: { update: mockUpdate },
   ...(await import("../helpers/dbTableStubs")).tableStubs,
 }));
 
-import * as conversations from "../../core/data/conversations.data";
+import * as conversations from "../../src/data/conversations.data";
 
 beforeEach(() => {
   vi.clearAllMocks();

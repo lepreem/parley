@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
@@ -12,9 +12,9 @@ import {
   ChatMessages,
   Conversations,
   db,
-} from "../../core/db";
-import * as files from "../../core/files";
-import { createApp } from "../../api/app";
+} from "../../src/db";
+import * as files from "../../src/files";
+import { createApp } from "../../src/app";
 import { originHeaders } from "../helpers/headers";
 import { deleteAllRows } from "../helpers/inMemoryDb";
 

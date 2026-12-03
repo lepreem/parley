@@ -7,19 +7,19 @@ const { mockDictateAI, mockTidyDictation, mockHelper } = vi.hoisted(() => ({
   mockTidyDictation: vi.fn(),
   mockHelper: vi.fn(),
 }));
-vi.mock("../../core/ai/ai_transcribe_client", () => ({
+vi.mock("../../src/ai/transcription/ai_transcribe_client", () => ({
   dictateAI: mockDictateAI,
 }));
-vi.mock("../../core/ai/ai_chat_client", () => ({
+vi.mock("../../src/ai/chat/ai_chat_client", () => ({
   tidyDictation: mockTidyDictation,
 }));
-vi.mock("../../api/src/memory", () => ({
+vi.mock("../../src/memory", () => ({
   chatCatalog: { helper: mockHelper },
 }));
 
 const HELPER = { model: "haiku", effort: "none" };
 
-import { speechRouter } from "../../api/src/routes/speech.router";
+import { speechRouter } from "../../src/routes/speech.router";
 
 const app = new Hono();
 app.route("/speech", speechRouter);

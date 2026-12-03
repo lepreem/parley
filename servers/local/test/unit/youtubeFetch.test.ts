@@ -18,34 +18,37 @@ const {
   mockRename: vi.fn(),
 }));
 
-vi.mock("../../core/data", () => ({
+vi.mock("../../src/data", () => ({
   jobs: { findAudioJob: mockFindJob },
   attachments: { renameAttachment: mockRename },
 }));
 
-vi.mock("../../api/src/ytDlp", async (importActual) => ({
-  ...(await importActual<typeof import("../../api/src/ytDlp")>()),
+vi.mock("../../src/ytDlp", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/ytDlp")>()),
   probe: mockProbe,
   downloadAudio: mockDownloadAudio,
 }));
 
-vi.mock("../../core/files", () => ({
+vi.mock("../../src/files", () => ({
   MAX_AUDIO_BYTES: 1_000,
   write: mockWrite,
 }));
 
-vi.mock("../../core/message-queue/messageQueue", async (importActual) => ({
+vi.mock("../../src/message-queue/messageQueue", async (importActual) => ({
   ...(await importActual<
-    typeof import("../../core/message-queue/messageQueue")
+    typeof import("../../src/message-queue/messageQueue")
   >()),
   queues: (
-    await importActual<typeof import("../../core/message-queue/messageQueue")>()
+    await importActual<typeof import("../../src/message-queue/messageQueue")>()
   ).queues,
   publish: mockPublish,
 }));
 
-import { YtDlpError } from "../../api/src/ytDlp";
-import { fetchCaptions, handleYoutubeFetch } from "../../api/src/youtubeFetch";
+import { YtDlpError } from "../../src/ytDlp";
+import {
+  fetchCaptions,
+  handleYoutubeFetch,
+} from "../../src/transcription/youtubeFetch";
 import * as jobCancellation from "@parley/server-kit/transcription/jobCancellation";
 
 const job = {

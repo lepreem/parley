@@ -3,16 +3,16 @@ import { SQLiteAsyncDialect } from "drizzle-orm/sqlite-core";
 
 const { mockAll } = vi.hoisted(() => ({ mockAll: vi.fn() }));
 
-vi.mock("../../core/db", async () => ({
+vi.mock("../../src/db", async () => ({
   db: { all: mockAll },
-  ...(await import("../../core/db/schema")),
+  ...(await import("../../src/db/schema")),
 }));
 
-vi.mock("../../core/data/images.data", () => ({
+vi.mock("../../src/data/images.data", () => ({
   deleteUnlinkedUnreservedImageAttachments: vi.fn(),
 }));
 
-import * as messages from "../../core/data/messages.data";
+import * as messages from "../../src/data/messages.data";
 import { TRANSCRIPT_BLOCK_FIXED_CHARS } from "@parley/server-kit/transcription/promptBlock";
 
 const createdAt = new Date("2026-08-31T00:00:00.000Z");

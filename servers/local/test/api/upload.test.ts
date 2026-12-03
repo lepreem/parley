@@ -4,32 +4,30 @@ const { mockPublish } = vi.hoisted(() => ({
   mockPublish: vi.fn(),
 }));
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
 // Small limits, so the oversized bodies below are kilobytes, not megabytes.
-vi.mock("../../core/files", async (importActual) => ({
-  ...(await importActual<typeof import("../../core/files")>()),
+vi.mock("../../src/files", async (importActual) => ({
+  ...(await importActual<typeof import("../../src/files")>()),
   MAX_AUDIO_BYTES: 1024,
 }));
 
-vi.mock("../../core/message-queue/messageQueue", async (importActual) => {
+vi.mock("../../src/message-queue/messageQueue", async (importActual) => {
   const { queues: QUEUES } =
-    await importActual<
-      typeof import("../../core/message-queue/messageQueue")
-    >();
+    await importActual<typeof import("../../src/message-queue/messageQueue")>();
   return {
     queues: QUEUES,
     publish: mockPublish,
   };
 });
 
-import { Attachments, AudioTranscriptionJobs, db } from "../../core/db";
-import * as data from "../../core/data";
-import * as files from "../../core/files";
-import { MAX_AUDIO_BYTES } from "../../core/files";
-import { createApp } from "../../api/app";
+import { Attachments, AudioTranscriptionJobs, db } from "../../src/db";
+import * as data from "../../src/data";
+import * as files from "../../src/files";
+import { MAX_AUDIO_BYTES } from "../../src/files";
+import { createApp } from "../../src/app";
 import { originHeaders } from "../helpers/headers";
 import { deleteAllRows } from "../helpers/inMemoryDb";
 

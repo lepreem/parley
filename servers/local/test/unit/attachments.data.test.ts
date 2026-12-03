@@ -26,7 +26,7 @@ const {
   mockValues: vi.fn(),
 }));
 
-vi.mock("../../core/db", async () => ({
+vi.mock("../../src/db", async () => ({
   db: {
     transaction: mockTransaction,
     delete: mockDelete,
@@ -37,8 +37,8 @@ vi.mock("../../core/db", async () => ({
 }));
 
 // The ledger update itself is covered by the storage ledger integration tests.
-import * as attachments from "../../core/data/attachments.data";
-import { Attachments, ChatMessageAttachmentLinks } from "../../core/db";
+import * as attachments from "../../src/data/attachments.data";
+import { Attachments, ChatMessageAttachmentLinks } from "../../src/db";
 
 type AttachmentExecutor = NonNullable<
   Parameters<typeof attachments.createAttachment>[1]

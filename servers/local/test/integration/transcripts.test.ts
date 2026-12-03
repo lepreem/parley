@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
-import { AudioTranscriptionJobs, db, TranscriptContents } from "../../core/db";
+import { AudioTranscriptionJobs, db, TranscriptContents } from "../../src/db";
 import { deleteAllRows } from "../helpers/inMemoryDb";
-import * as jobs from "../../core/data/jobs.data";
-import * as transcripts from "../../core/data/transcripts.data";
+import * as jobs from "../../src/data/jobs.data";
+import * as transcripts from "../../src/data/transcripts.data";
 
 /** A queued audio job, claimed, as the transcription handler holds it. */
 async function claimedJob() {
