@@ -8,14 +8,16 @@ import {
   type Executor,
 } from "../db";
 
-import { jobs } from "./jobs.data";
+import * as jobs from "./jobs.data";
 import type { JobSource } from "@parley/contract";
 import {
+  durationOf,
   transcriptText,
   type TranscriptSegment,
 } from "@parley/server-kit/transcription/transcript";
 import type { UploadId } from "@parley/server-kit/ids";
-import { attachments } from "./attachments.data";
+import type { TranscriptLabel } from "@parley/server-kit/transcription/promptBlock";
+import * as attachments from "./attachments.data";
 
 /**
  * The transcript a completed job produced. Lives here, not in the job row
@@ -43,7 +45,7 @@ async function insertTranscript(
  * crash can't leave a job stuck `processing` with a transcript already written
  * (or a completed job with none).
  */
-async function saveCompletedTranscript(
+export async function saveCompletedTranscript(
   audioUploadId: UploadId,
   segments: readonly TranscriptSegment[],
   claimToken: string,
@@ -57,21 +59,62 @@ async function saveCompletedTranscript(
   });
 }
 
-/** Bodies for a set of turns at once, keyed by audioUploadId — the batched context read. */
-async function findTranscripts(
+/**
+ * Bodies for a set of turns at once, keyed by audioUploadId, each with what
+ * the model is told about where it came from — the batched context read.
+ */
+export async function findTranscripts(
   audioUploadIds: readonly string[],
-): Promise<Map<string, string>> {
-  if (audioUploadIds.length === 0) return new Map<string, string>();
+): Promise<Map<string, { content: string; label: TranscriptLabel }>> {
+  if (audioUploadIds.length === 0) return new Map();
 
   const rows = await db
     .select({
       audioUploadId: TranscriptContents.audioUploadId,
       content: TranscriptContents.content,
+      name: Attachments.fileName,
+      source: AudioTranscriptionJobs.source,
+      youtubeVideoId: AudioTranscriptionJobs.youtubeVideoId,
     })
     .from(TranscriptContents)
+    .innerJoin(
+      Attachments,
+      eq(Attachments.attachmentId, TranscriptContents.audioUploadId),
+    )
+    .innerJoin(
+      AudioTranscriptionJobs,
+      eq(
+        AudioTranscriptionJobs.audioUploadId,
+        TranscriptContents.audioUploadId,
+      ),
+    )
     .where(inArray(TranscriptContents.audioUploadId, [...audioUploadIds]));
 
-  return new Map(rows.map((row) => [row.audioUploadId, row.content]));
+  return new Map(
+    rows.map(({ audioUploadId, content, ...label }) => [
+      audioUploadId,
+      { content, label },
+    ]),
+  );
+}
+
+/**
+ * A job's transcript as its own page shows it: the text, and how long the
+ * recording runs. Null when there's no transcript by that id.
+ */
+export async function findJobTranscript(audioUploadId: string) {
+  const [row] = await db
+    .select({
+      content: TranscriptContents.content,
+      segments: TranscriptContents.segments,
+    })
+    .from(TranscriptContents)
+    .where(eq(TranscriptContents.audioUploadId, audioUploadId))
+    .limit(1);
+
+  return row
+    ? { content: row.content, durationSeconds: durationOf(row.segments) }
+    : null;
 }
 
 export type StoredTranscriptAttachment = {
@@ -82,7 +125,7 @@ export type StoredTranscriptAttachment = {
 };
 
 /** Ordered transcription attachments grouped by chat message. */
-async function findMessageTranscriptAttachments(
+export async function findMessageTranscriptAttachments(
   messageIds: readonly string[],
 ): Promise<Map<string, StoredTranscriptAttachment[]>> {
   const transcriptionsByMessageId = new Map<
@@ -137,9 +180,3 @@ async function findMessageTranscriptAttachments(
 
   return transcriptionsByMessageId;
 }
-
-export const transcripts = {
-  saveCompletedTranscript,
-  findTranscripts,
-  findMessageTranscriptAttachments,
-};

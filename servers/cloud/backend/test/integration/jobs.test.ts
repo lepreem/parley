@@ -10,6 +10,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { youtubePlaceholderName } from "@parley/contract/youtube";
 import { exportSchemaSql } from "../helpers/schemaSql";
 
 const testState = vi.hoisted(() => ({
@@ -38,13 +39,14 @@ vi.mock("../../src/db", async () => {
 });
 
 import {
+  Attachments,
   AudioTranscriptionJobs,
   TranscriptContents,
   db,
   users,
 } from "../../src/db";
-import { jobs } from "../../src/data/jobs.data";
-import { transcripts } from "../../src/data/transcripts.data";
+import * as jobs from "../../src/data/jobs.data";
+import * as transcripts from "../../src/data/transcripts.data";
 
 const userId = "jobs-owner";
 const otherUserId = "jobs-other-owner";
@@ -56,7 +58,7 @@ function youtubeJob(owner = userId) {
     userId: owner,
     source: "youtube" as const,
     youtubeVideoId: videoId,
-    fileName: "YouTube audio",
+    fileName: youtubePlaceholderName(videoId),
     mimeType: null,
     sizeBytes: 0,
   };
@@ -70,11 +72,15 @@ async function createJob() {
 
 /**
  * A YouTube job for the video, taken through to completed with `text`: its
- * audio transcribed, unless `fromCaptions`.
+ * audio transcribed, unless `fromCaptions`, and named `name` if given.
  */
 async function transcribeVideo(
   text: string,
-  { fromCaptions = false, language = "en" as string | null } = {},
+  {
+    fromCaptions = false,
+    language = "en" as string | null,
+    name = undefined as string | undefined,
+  } = {},
 ) {
   const audioUploadId = await createJob();
   const claimed = await jobs.claimAudioJob(audioUploadId);
@@ -82,8 +88,17 @@ async function transcribeVideo(
     audioUploadId,
     { segments: [{ start: 0, end: 2, text }], language, fromCaptions },
     claimed!.claimToken,
+    name,
   );
   return audioUploadId;
+}
+
+async function nameOf(audioUploadId: string) {
+  const [row] = await db
+    .select({ fileName: Attachments.fileName })
+    .from(Attachments)
+    .where(eq(Attachments.attachmentId, audioUploadId));
+  return row?.fileName;
 }
 
 /** What a request with captions off, and with them on, would reuse. */
@@ -124,17 +139,22 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
   });
 
   describe("reusing a YouTube transcript", () => {
-    it("finds the transcript a completed job made of the video", async () => {
-      await transcribeVideo("Never gonna give you up");
+    it("finds the transcript a completed job made of the video, and its name", async () => {
+      await transcribeVideo("Never gonna give you up", {
+        name: "Rick Astley Song",
+      });
 
       expect(
         await transcripts.findYoutubeTranscript(videoId, noCaptions),
       ).toEqual({
-        content: expect.stringContaining("Never gonna give you up"),
-        segments: [{ start: 0, end: 2, text: "Never gonna give you up" }],
-        language: "en",
-        fromCaptions: false,
-        charCount: expect.any(Number),
+        name: "Rick Astley Song",
+        transcript: {
+          content: expect.stringContaining("Never gonna give you up"),
+          segments: [{ start: 0, end: 2, text: "Never gonna give you up" }],
+          language: "en",
+          fromCaptions: false,
+          charCount: expect.any(Number),
+        },
       });
     });
 
@@ -158,7 +178,7 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
       ).toBeNull();
       expect(
         await transcripts.findYoutubeTranscript(videoId, orCaptions),
-      ).toMatchObject({ fromCaptions: true });
+      ).toMatchObject({ transcript: { fromCaptions: true } });
     });
 
     it("finds captions without a language", async () => {
@@ -169,7 +189,7 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
 
       expect(
         await transcripts.findYoutubeTranscript(videoId, orCaptions),
-      ).toMatchObject({ fromCaptions: true, language: null });
+      ).toMatchObject({ transcript: { fromCaptions: true, language: null } });
     });
 
     it("finds a transcribed one for a request that takes captions", async () => {
@@ -177,7 +197,7 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
 
       expect(
         await transcripts.findYoutubeTranscript(videoId, orCaptions),
-      ).toMatchObject({ fromCaptions: false });
+      ).toMatchObject({ transcript: { fromCaptions: false } });
     });
 
     it("gives another user a completed job of their own with a copy", async () => {
@@ -188,7 +208,7 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
       );
       const job = youtubeJob(otherUserId);
 
-      await transcripts.createReusedYoutubeJob(job, found!);
+      await transcripts.createReusedYoutubeJob(job, found!.transcript);
 
       expect(await readJob(job.audioUploadId)).toMatchObject({
         status: "completed",
@@ -197,7 +217,9 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
       const theirs = await transcripts.findTranscripts(otherUserId, [
         job.audioUploadId,
       ]);
-      expect(theirs.get(job.audioUploadId)).toBe(found!.content);
+      expect(theirs.get(job.audioUploadId)?.content).toBe(
+        found!.transcript.content,
+      );
     });
 
     it("keeps what the copy is: its language, and that it's captions", async () => {
@@ -209,7 +231,8 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
 
       await transcripts.createReusedYoutubeJob(
         job,
-        (await transcripts.findYoutubeTranscript(videoId, orCaptions))!,
+        (await transcripts.findYoutubeTranscript(videoId, orCaptions))!
+          .transcript,
       );
 
       const [copy] = await db
@@ -227,7 +250,8 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
       const job = youtubeJob(otherUserId);
       await transcripts.createReusedYoutubeJob(
         job,
-        (await transcripts.findYoutubeTranscript(videoId, noCaptions))!,
+        (await transcripts.findYoutubeTranscript(videoId, noCaptions))!
+          .transcript,
       );
 
       await jobs.deleteAudioJob(userId, original);
@@ -235,13 +259,73 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
       const theirs = await transcripts.findTranscripts(otherUserId, [
         job.audioUploadId,
       ]);
-      expect(theirs.get(job.audioUploadId)).toContain(
+      expect(theirs.get(job.audioUploadId)?.content).toContain(
         "Never gonna give you up",
       );
       // The copy is a transcript of the video too, so it's found in turn.
       expect(
         await transcripts.findYoutubeTranscript(videoId, noCaptions),
       ).not.toBeNull();
+    });
+  });
+
+  describe("naming a source", () => {
+    it("renames it with the transcript, when given a name", async () => {
+      const named = await transcribeVideo("Hello", { name: "A Greeting" });
+      const unnamed = await transcribeVideo("Hello");
+
+      expect(await nameOf(named)).toBe("A Greeting");
+      expect(await nameOf(unnamed)).toBe(youtubePlaceholderName(videoId));
+    });
+
+    it("leaves the name alone when the save is a superseded claim's", async () => {
+      const audioUploadId = await createJob();
+      await jobs.claimAudioJob(audioUploadId);
+
+      await transcripts.saveCompletedTranscript(
+        audioUploadId,
+        {
+          segments: [{ start: 0, end: 2, text: "Hello" }],
+          language: "en",
+          fromCaptions: true,
+        },
+        randomUUID(),
+        "A Greeting",
+      );
+
+      expect(await nameOf(audioUploadId)).toBe(youtubePlaceholderName(videoId));
+    });
+  });
+
+  describe("findOwnYoutubeJob", () => {
+    it("finds the person's own job for the video, newest first", async () => {
+      await createJob();
+      const newer = await transcribeVideo("Hello");
+
+      expect(await jobs.findOwnYoutubeJob(userId, videoId)).toEqual({
+        audioUploadId: newer,
+      });
+    });
+
+    it("finds one still on its way", async () => {
+      const audioUploadId = await createJob();
+
+      expect(await jobs.findOwnYoutubeJob(userId, videoId)).toEqual({
+        audioUploadId,
+      });
+    });
+
+    it("passes over a failed job, so the video can be tried again", async () => {
+      const audioUploadId = await createJob();
+      await jobs.failAudioJobById(audioUploadId, "fetch failed");
+
+      expect(await jobs.findOwnYoutubeJob(userId, videoId)).toBeNull();
+    });
+
+    it("never finds someone else's", async () => {
+      await transcribeVideo("Hello");
+
+      expect(await jobs.findOwnYoutubeJob(otherUserId, videoId)).toBeNull();
     });
   });
 

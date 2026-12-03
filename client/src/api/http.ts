@@ -41,11 +41,27 @@ export function errorMessage(error: unknown, fallback: string): string {
 }
 
 /**
+ * What the cloud answers a signed-in request that Caddy sent by a missing or
+ * wrong `caddy_route` cookie, before doing anything with it. The answer sets
+ * the right cookie, so sending the request again reaches the right instance.
+ */
+const MISDIRECTED = 421;
+
+/** Sends, and sends once more if the request was misdirected. */
+export async function sendRouted(
+  send: () => Promise<Response>,
+): Promise<Response> {
+  const response = await send();
+  return response.status === MISDIRECTED ? send() : response;
+}
+
+/**
  * Sends a request to `path` on `server`. Returns the raw response so streaming
  * callers (the SSE reply) can read the body themselves; throws before that on
  * any non-2xx.
  *
- * On a server with a session, a 401 usually means the access token expired
+ * A misdirected request is sent again (sendRouted). On a server with a
+ * session, a 401 usually means the access token expired
  * between refreshes, so the session is refreshed and the request sent once
  * more; if the session is over, the 401 stands.
  */
@@ -60,9 +76,9 @@ export async function apiFetch(
       credentials: hasSession ? "include" : "same-origin",
       ...init,
     });
-  let response = await send();
+  let response = await sendRouted(send);
   if (hasSession && response.status === 401 && (await refreshSession())) {
-    response = await send();
+    response = await sendRouted(send);
   }
   if (!response.ok) {
     const data = await readBody(response);

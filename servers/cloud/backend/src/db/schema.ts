@@ -1,7 +1,12 @@
-import type { MessageSource } from "@parley/contract";
+import { AVATAR_COLORS, AVATAR_GLYPHS } from "@parley/contract/avatars";
+import { USERNAME_MAX_LENGTH } from "@parley/contract/profile";
+import type { ReasoningEffort } from "@parley/contract";
+import type { Tier } from "@parley/contract/tiers";
+import type { StoredSource } from "@parley/server-kit/webSources";
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -43,19 +48,60 @@ export const storageLedgerStatusEnum = pgEnum("storage_ledger_status", [
 ] as const);
 export const DEFAULT_CONVERSATION_TITLE = "New conversation";
 export const chatRoleEnum = pgEnum("chat_role", ["user", "assistant"] as const);
+/** Where a background tool call is: see AsyncToolCalls. */
+export const asyncToolCallStatusEnum = pgEnum("async_tool_call_status", [
+  "pending",
+  "ready",
+  "resuming",
+  "resumed",
+  "failed",
+] as const);
+/**
+ * The picture a user picked, from the lists in @parley/contract/avatars, so
+ * the client, the API's validation and the database share one list. Adding an
+ * id to a list is a generated migration (ALTER TYPE ... ADD VALUE); removing
+ * one means moving its rows off it first, since Postgres can't drop a value.
+ */
+export const avatarGlyphEnum = pgEnum("avatar_glyph", AVATAR_GLYPHS);
+export const avatarColorEnum = pgEnum("avatar_color", AVATAR_COLORS);
 
-export const users = pgTable("users", {
-  // WorkOS user id (eg "user_01...")
-  id: text("id").primaryKey(),
+export const users = pgTable(
+  "users",
+  {
+    // WorkOS user id (eg "user_01...")
+    id: text("id").primaryKey(),
 
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .defaultNow()
-    .$onUpdate(() => new Date())
-    .notNull(),
-}).enableRLS();
+    // The picture they picked. Null until they pick one: they see the default
+    // for their id (defaultAvatar) until then.
+    avatarGlyph: avatarGlyphEnum("avatar_glyph"),
+    avatarColor: avatarColorEnum("avatar_color"),
+
+    // The name they picked to show as themselves; null until they pick one.
+    // Not unique, and never filled in from their sign-in account.
+    username: text("username"),
+
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    // A glyph without a colour, or the reverse, isn't a picture.
+    check(
+      "users_avatar_whole",
+      sql`(${table.avatarGlyph} is null) = (${table.avatarColor} is null)`,
+    ),
+    // The API trims it and refuses an empty or over-long one; this keeps any
+    // other writer to the same rule.
+    check(
+      "users_username_length",
+      sql`char_length(${table.username}) between 1 and ${sql.raw(String(USERNAME_MAX_LENGTH))}`,
+    ),
+  ],
+).enableRLS();
 
 /** Stored attachments that can be linked to one or more chat messages. */
 export const Attachments = pgTable(
@@ -123,6 +169,38 @@ export const AudioTranscriptionJobs = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * A user's group of conversations, and the instructions each of its turns is
+ * answered with.
+ */
+export const Projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    instructions: text("instructions").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    // findUserProjects: owner filter + the newest-first order it's served in.
+    index("projects_user_created_idx").on(
+      table.userId,
+      table.createdAt,
+      table.id,
+    ),
+  ],
+).enableRLS();
+
 /** Chat conversations owned by a user. */
 export const Conversations = pgTable(
   "conversations",
@@ -153,8 +231,16 @@ export const Conversations = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+
+    // Null for a chat in no project. Deleting the project leaves its chats
+    // in none.
+    projectId: uuid("project_id").references(() => Projects.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
+    // Deleting a project finds its chats through it, to take them out.
+    index("conversations_project_idx").on(table.projectId),
     // findUserConversations: owner filter + the (updated_at, id) ordering the
     // list is served in.
     index("conversations_user_updated_idx").on(
@@ -181,8 +267,13 @@ export const ChatMessages = pgTable(
     // An assistant reply someone stopped partway; its content is what came
     // before they did.
     stopped: boolean("stopped").default(false).notNull(),
-    // The web pages a search found for an assistant message.
-    sources: jsonb("sources").$type<MessageSource[]>().default([]).notNull(),
+    // The web pages an assistant message found or read, with the text of the
+    // ones it read for the turns after it, and the ones it couldn't open.
+    sources: jsonb("sources").$type<StoredSource[]>().default([]).notNull(),
+    // A user-role message Parley wrote rather than the user: the result of a
+    // background tool call (AsyncToolCalls), named by the tool. Null for
+    // everything the user wrote and every assistant message.
+    toolResultOf: text("tool_result_of"),
 
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -195,11 +286,6 @@ export const ChatMessages = pgTable(
     conversationId: uuid("conversation_id")
       .notNull()
       .references(() => Conversations.id, { onDelete: "cascade" }),
-
-    // could be useful for future "shared chat" feature.
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
   },
   (table) => [
     // The busiest read in the app: findConversationMessages (asc) and
@@ -316,6 +402,70 @@ export const StorageLedger = pgTable(
   },
   (table) => [
     index("storage_ledger_status_created_idx").on(
+      table.status,
+      table.createdAt,
+    ),
+  ],
+).enableRLS();
+
+/**
+ * A tool call the model made that goes on in the background, like fetching a
+ * video's captions. The reply that made it is saved, and once the work is
+ * done the model is asked again with its result, as a new message in the chat.
+ *
+ * - pending: the work is going on.
+ * - ready: it's done, and the model is due to be asked.
+ * - resuming: an instance is asking it (resume_claimed_at says since when).
+ * - resumed: the result and the model's answer are saved.
+ * - failed: asking the model failed too many times.
+ *
+ * Deleting the reply that made the call, as an edit before it does, deletes
+ * the call with it, so no result comes back into history that's gone.
+ */
+export const AsyncToolCalls = pgTable(
+  "async_tool_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => Conversations.id, { onDelete: "cascade" }),
+    // The reply the model made the call in. Hanging off a message makes the
+    // row written-once, so its trigger tolerates only the columns below
+    // that track the call (drizzle/0016_async_tool_calls_immutable.sql).
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => ChatMessages.id, { onDelete: "cascade" }),
+    toolName: text("tool_name").notNull(),
+    // What the work is (an AsyncKind, like "audioJob") and its id, which the
+    // code that does it announces when it's done.
+    kind: text("kind").notNull(),
+    resourceId: text("resource_id").notNull(),
+    // The turn's choices, so the model is asked again the way it was asked.
+    tier: text("tier").$type<Tier>().notNull(),
+    chosenModelId: text("chosen_model_id").notNull(),
+    reasoningEffort: text("reasoning_effort").$type<ReasoningEffort>(),
+    webSearch: boolean("web_search").notNull(),
+
+    status: asyncToolCallStatusEnum("status").default("pending").notNull(),
+    // How many times the model has been asked with the result.
+    attempts: integer("attempts").default(0).notNull(),
+    resumeClaimedAt: timestamp("resume_claimed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    // Finding the calls waiting on work that just finished.
+    index("async_tool_calls_resource_idx").on(
+      table.kind,
+      table.resourceId,
+      table.status,
+    ),
+    // The sweep: calls still pending or ready, oldest first.
+    index("async_tool_calls_status_created_idx").on(
       table.status,
       table.createdAt,
     ),

@@ -10,7 +10,7 @@
  *
  * It first checks that every table and column the migrations make is already
  * there (test/unit/migrations.test.ts keeps those the same as schema.ts's), so
- * run `npm run db` (push) first if the database is behind. A database
+ * run `bun run db` (push) first if the database is behind. A database
  * baselined before the migrations were squashed has their old rows; they're
  * left alone, since the migrator only reads the newest.
  *
@@ -74,14 +74,14 @@ try {
   const missing = expected.filter((column) => !present.has(column));
   if (missing.length === expected.length) {
     throw new Error(
-      "This database has none of the schema. Run `npm run db:migrate` " +
+      "This database has none of the schema. Run `bun run db:migrate` " +
         "against it instead; baselining would skip creating it.",
     );
   }
   if (missing.length > 0) {
     throw new Error(
       `This database is behind schema.ts — missing: ${missing.join(", ")}.\n` +
-        "Run `npm run db` (push) against it first, then baseline.",
+        "Run `bun run db` (push) against it first, then baseline.",
     );
   }
 
@@ -116,7 +116,7 @@ try {
     console.log(`Recorded ${entry.tag} as already applied`);
   }
   if (unrecorded.length > 0) {
-    console.log("`npm run db:migrate` will now report nothing to apply.");
+    console.log("`bun run db:migrate` will now report nothing to apply.");
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

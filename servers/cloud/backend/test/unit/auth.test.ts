@@ -24,7 +24,7 @@ vi.mock("@workos-inc/node", () => ({
   },
 }));
 
-import { workos, WORKOS_REDIRECT_URI } from "../../src/auth/auth";
+import * as workos from "../../src/auth/workos";
 
 const userId = "user_01AUTH";
 const sessionId = "session_01AUTH";
@@ -45,7 +45,7 @@ describe("WorkOS auth sessions", () => {
     await expect(workos.startSignIn()).resolves.toEqual(started);
     expect(mockGetAuthorizationUrlWithPKCE).toHaveBeenCalledWith({
       provider: "authkit",
-      redirectUri: WORKOS_REDIRECT_URI,
+      redirectUri: workos.WORKOS_REDIRECT_URI,
       clientId: process.env.WORKOS_CLIENT_ID,
     });
   });
@@ -58,7 +58,7 @@ describe("WorkOS auth sessions", () => {
     });
 
     await expect(
-      workos.getAuthSessionFromCode("oauth-code", "verifier-1"),
+      workos.finishSignIn("oauth-code", "verifier-1"),
     ).resolves.toEqual({
       userId,
       accessToken: "workos-access-token",
@@ -78,7 +78,7 @@ describe("WorkOS auth sessions", () => {
       refreshToken: "refresh-2",
     });
 
-    await expect(workos.refreshAuthSession("refresh-1")).resolves.toEqual({
+    await expect(workos.refreshTokens("refresh-1")).resolves.toEqual({
       userId,
       accessToken: "access-2",
       refreshToken: "refresh-2",
@@ -92,7 +92,7 @@ describe("WorkOS auth sessions", () => {
   it("revokes the selected WorkOS session", async () => {
     mockRevokeSession.mockResolvedValueOnce(undefined);
 
-    await workos.revokeAuthSession(sessionId);
+    await workos.endSession(sessionId);
 
     expect(mockRevokeSession).toHaveBeenCalledWith({ sessionId });
   });

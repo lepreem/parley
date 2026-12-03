@@ -4,6 +4,7 @@ import type {
   MessageSource,
   MessagesResponse,
   MessageTranscript,
+  ReplyActivity,
   ReplyInProgress,
   LocalSendMessageBody,
   ReplyStreamEvents,
@@ -19,6 +20,7 @@ export type {
   MessageSource,
   MessagesResponse,
   MessageTranscript,
+  ReplyActivity,
   ReplyInProgress,
   TurnStats,
 };
@@ -67,6 +69,8 @@ type StreamCallbacks = {
   /** The reply has started, so it can be stopped from now on. */
   onOpen: () => void;
   onDelta: (delta: string) => void;
+  /** The model has started a search or opened a page. */
+  onActivity: (activity: ReplyActivity) => void;
   /** `stats` when the server sent them, for the reply's stats panel. */
   onDone: (
     lastMessageId: string,
@@ -76,6 +80,11 @@ type StreamCallbacks = {
   ) => void;
   /** Stopped before any of the reply came: nothing was saved. */
   onCancelled: () => void;
+  /**
+   * The model is acting in the app for the user, renaming a chat or making a
+   * project, so whatever it touched is stale here.
+   */
+  onToolCall?: (name: string) => void;
 };
 
 function dispatchReplyEvent(
@@ -86,11 +95,18 @@ function dispatchReplyEvent(
   // or come from a proxy's error page.
   const data = JSON.parse(rawData) as Partial<
     ReplyStreamEvents["delta"] &
+      ReplyStreamEvents["activity"] &
       ReplyStreamEvents["done"] &
-      ReplyStreamEvents["error"]
+      ReplyStreamEvents["error"] &
+      ReplyStreamEvents["toolCall"]
   >;
   if (eventName === "delta" && typeof data.delta === "string") {
     callbacks.onDelta(data.delta);
+  } else if (
+    eventName === "activity" &&
+    (data.activity === "searching" || data.activity === "reading")
+  ) {
+    callbacks.onActivity(data.activity);
   } else if (eventName === "done" && typeof data.lastMessageId === "string") {
     callbacks.onDone(
       data.lastMessageId,
@@ -100,6 +116,8 @@ function dispatchReplyEvent(
         ? data.stats
         : undefined,
     );
+  } else if (eventName === "toolCall" && typeof data.name === "string") {
+    callbacks.onToolCall?.(data.name);
   } else if (eventName === "cancelled") {
     callbacks.onCancelled();
   } else if (eventName === "error") {

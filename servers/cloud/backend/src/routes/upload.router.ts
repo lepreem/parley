@@ -6,10 +6,11 @@ import {
   youtubeDailyRateLimiter,
 } from "../middleware/rateLimit.middleware";
 import {
-  refuseGuests,
+  requireFeature,
   requireAuth,
   type AuthEnv,
 } from "../middleware/auth.middleware";
+import { agentTool } from "../agentTools";
 import { imagesRouter } from "./images.router";
 
 export const uploadRouter = new Hono<AuthEnv>();
@@ -20,7 +21,7 @@ uploadRouter.route("/image", imagesRouter);
 
 // Budgets are per route: one upload is a mint and a confirm, and only the
 // mint stands for the upload.
-uploadRouter.use("*", requireAuth, refuseGuests);
+uploadRouter.use("*", requireAuth, requireFeature("attachments"));
 
 uploadRouter.post(
   "/audio",
@@ -36,5 +37,15 @@ uploadRouter.post(
   "/youtube",
   uploadRateLimiter,
   youtubeDailyRateLimiter,
-  ...uploadController.handleYoutubeUpload,
+  ...agentTool(
+    {
+      name: "add_youtube_transcript",
+      description:
+        "Get the transcript of a YouTube video from its captions, to read, summarise or answer questions about it. Pass the video's link as youtubeUrl and useCaptionsIfAvailable: true. The transcript takes a little while, and comes to you as a new message once it's ready.",
+      effect: "change",
+      feature: "attachments",
+      async: { waitsFor: "audioJob", idFrom: "audioUploadId" },
+    },
+    uploadController.handleYoutubeUpload,
+  ),
 );

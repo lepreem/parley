@@ -32,15 +32,12 @@ const {
 const { mockListChatModels } = vi.hoisted(() => ({
   mockListChatModels: vi.fn(),
 }));
-vi.mock("../../src/ai/ai_chat_client/ai_chat_client", async (importActual) => {
+vi.mock("../../src/ai/chat", async (importActual) => {
   // importActual is the correct way to get real values inside vi.mock
-  const actual =
-    await importActual<
-      typeof import("../../src/ai/ai_chat_client/ai_chat_client")
-    >();
+  const actual = await importActual<typeof import("../../src/ai/chat")>();
   return {
     ...actual,
-    chat: { ...actual.chat, listModels: mockListChatModels },
+    listModels: mockListChatModels,
   };
 });
 
@@ -53,6 +50,7 @@ vi.mock("../../src/db", async () => ({
         from: () => query,
         innerJoin: () => query,
         where: () => query,
+        orderBy: () => query,
         limit: async () => mockSelectRows(),
       };
       return query;
@@ -73,24 +71,22 @@ vi.mock("../../src/db", async () => ({
 // decisions made around it. A confirm that goes through runs its writes
 // against the same insert mock as everything else.
 vi.mock("../../src/data/storageLedger.data", () => ({
-  storageLedger: {
-    recordPendingUpload: ledger.recordPendingUpload,
-    recordConfirmedObjects: ledger.recordConfirmedObjects,
-    findLedgerEntry: ledger.findLedgerEntry,
-    forgetObjects: ledger.forgetObjects,
-    confirmUpload: async (
-      entry: unknown,
-      withinMs: number,
-      write: (executor: unknown) => Promise<unknown>,
-    ) => {
-      if (!(await ledger.claim(entry, withinMs))) return false;
-      await write({
-        insert: mockInsert,
-        transaction: (run: (tx: unknown) => unknown) =>
-          run({ insert: mockInsert }),
-      });
-      return true;
-    },
+  recordPendingUpload: ledger.recordPendingUpload,
+  recordConfirmedObjects: ledger.recordConfirmedObjects,
+  findLedgerEntry: ledger.findLedgerEntry,
+  forgetObjects: ledger.forgetObjects,
+  confirmUpload: async (
+    entry: unknown,
+    withinMs: number,
+    write: (executor: unknown) => Promise<unknown>,
+  ) => {
+    if (!(await ledger.claim(entry, withinMs))) return false;
+    await write({
+      insert: mockInsert,
+      transaction: (run: (tx: unknown) => unknown) =>
+        run({ insert: mockInsert }),
+    });
+    return true;
   },
 }));
 
@@ -99,28 +95,23 @@ vi.mock("../../src/storage/bucket", () => ({
   // import evaluation, before this module's own bindings initialize.
   AUDIO_BUCKET: "Audio",
   MAX_AUDIO_BYTES: 50 * 1024 * 1024,
-  bucket: {
-    createUploadUrl: mockCreateUploadUrl,
-    inspectUploadedObject: mockInspectUploadedObject,
-  },
+  createUploadUrl: mockCreateUploadUrl,
+  inspectUploadedObject: mockInspectUploadedObject,
 }));
 
 vi.mock("../../src/storage/sign", () => ({
   IMAGE_URL_TTL_SECONDS: 7 * 24 * 60 * 60,
-  sign: {
-    url: vi.fn(),
-    urls: vi.fn(),
-  },
+  url: vi.fn(),
+  urls: vi.fn(),
 }));
 
-vi.mock("../../src/message-queue/messageQueue", () => ({
-  mq: {
-    queues: {
-      TRANSCRIBE_AUDIO: "transcribe_audio",
-      YT_FETCH_CAPTIONS: "yt_fetch_captions",
-    },
-    publish: mockSendEvent,
+vi.mock("../../src/message-queue/rabbitmq", () => ({
+  queues: {
+    TRANSCRIBE_AUDIO: "transcribe_audio",
+    YT_FETCH_CAPTIONS: "yt_fetch_captions_single_consumer",
   },
+  publish: mockSendEvent,
+  broadcast: vi.fn(async () => {}),
 }));
 
 import { createApp } from "../../src/app";
@@ -608,11 +599,14 @@ describe("POST /upload/youtube", () => {
     );
     // Only captions, so there's no audio to put on record.
     expect(ledger.recordConfirmedObjects).not.toHaveBeenCalled();
-    expect(mockSendEvent).toHaveBeenCalledWith("yt_fetch_captions", {
-      audioUploadId: body.audioUploadId,
-      url: YT_URL,
-      userId: "user_01",
-    });
+    expect(mockSendEvent).toHaveBeenCalledWith(
+      "yt_fetch_captions_single_consumer",
+      {
+        audioUploadId: body.audioUploadId,
+        url: YT_URL,
+        userId: "user_01",
+      },
+    );
   });
 
   it("fails the job when its fetch publish doesn't go through", async () => {
@@ -703,11 +697,14 @@ describe("POST /upload/youtube", () => {
     expect(JSON.stringify(mockValues.mock.calls)).not.toContain(
       "nova-3-pharma",
     );
-    expect(mockSendEvent).toHaveBeenCalledWith("yt_fetch_captions", {
-      audioUploadId: body.audioUploadId,
-      url: YT_URL,
-      userId: "user_01",
-    });
+    expect(mockSendEvent).toHaveBeenCalledWith(
+      "yt_fetch_captions_single_consumer",
+      {
+        audioUploadId: body.audioUploadId,
+        url: YT_URL,
+        userId: "user_01",
+      },
+    );
   });
 
   it("queues only the video, not the rest of the link", async () => {
@@ -718,11 +715,14 @@ describe("POST /upload/youtube", () => {
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { audioUploadId: string };
-    expect(mockSendEvent).toHaveBeenCalledWith("yt_fetch_captions", {
-      audioUploadId: body.audioUploadId,
-      url: YT_URL,
-      userId: "user_01",
-    });
+    expect(mockSendEvent).toHaveBeenCalledWith(
+      "yt_fetch_captions_single_consumer",
+      {
+        audioUploadId: body.audioUploadId,
+        url: YT_URL,
+        userId: "user_01",
+      },
+    );
   });
 
   it("reuses a transcript the video already has instead of fetching it", async () => {
@@ -734,7 +734,10 @@ describe("POST /upload/youtube", () => {
       fromCaptions: true,
       charCount: 31,
     };
-    mockSelectRows.mockReturnValue([transcript]);
+    // The person has no job for it; someone else has its transcript.
+    mockSelectRows
+      .mockReturnValueOnce([])
+      .mockReturnValueOnce([{ name: "Rick Astley Song", transcript }]);
 
     const res = await postJson("/upload/youtube", {
       youtubeUrl: `https://m.youtube.com/watch?v=${VIDEO_ID}&t=12`,
@@ -743,7 +746,14 @@ describe("POST /upload/youtube", () => {
 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { audioUploadId: string };
-    // The job starts out completed, with its own copy of the transcript.
+    // The job starts out completed, with its own copy of the transcript and
+    // the name it was given.
+    expect(mockValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attachmentId: body.audioUploadId,
+        fileName: "Rick Astley Song",
+      }),
+    );
     expect(mockValues).toHaveBeenCalledWith(
       expect.objectContaining({
         audioUploadId: body.audioUploadId,
@@ -759,5 +769,20 @@ describe("POST /upload/youtube", () => {
     // Nothing is fetched.
     expect(mockSendEvent).not.toHaveBeenCalled();
     expect(ledger.recordConfirmedObjects).not.toHaveBeenCalled();
+  });
+
+  it("hands back the source the person already has for the video", async () => {
+    mockSelectRows.mockReturnValueOnce([{ audioUploadId: "their-own-job" }]);
+
+    const res = await postJson("/upload/youtube", {
+      youtubeUrl: `https://www.youtube.com/watch?v=${VIDEO_ID}`,
+      useCaptionsIfAvailable: true,
+    });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ audioUploadId: "their-own-job" });
+    // No second job, and nothing fetched.
+    expect(mockValues).not.toHaveBeenCalled();
+    expect(mockSendEvent).not.toHaveBeenCalled();
   });
 });

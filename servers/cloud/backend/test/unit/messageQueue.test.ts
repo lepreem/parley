@@ -10,6 +10,8 @@ type FakeChannel = EventEmitter & {
   cancel: ReturnType<typeof vi.fn>;
   prefetch: ReturnType<typeof vi.fn>;
   consume: ReturnType<typeof vi.fn>;
+  assertQueue: ReturnType<typeof vi.fn>;
+  bindQueue: ReturnType<typeof vi.fn>;
 };
 
 /** The fake broker: the connection, its two channels, and what they saw. */
@@ -27,7 +29,10 @@ vi.mock("amqplib", async () => {
   const channel = () =>
     Object.assign(new EventEmitter(), {
       assertExchange: vi.fn(),
-      assertQueue: vi.fn(),
+      // A queue declared without a name gets one from the broker.
+      assertQueue: vi.fn(async (name: string) => ({
+        queue: name || "amq.gen-1",
+      })),
       bindQueue: vi.fn(),
       prefetch: vi.fn(),
       publish: vi.fn(
@@ -36,8 +41,11 @@ vi.mock("amqplib", async () => {
           _routingKey: string,
           _content: Buffer,
           _options: unknown,
-          confirmation: Confirmation,
+          // Optional, as on amqplib's confirm channel: a broadcast doesn't
+          // wait for one.
+          confirmation?: Confirmation,
         ) => {
+          if (!confirmation) return true;
           if (broker.heldConfirmations) {
             broker.heldConfirmations.push(confirmation);
           } else confirmation(null);
@@ -74,7 +82,8 @@ vi.mock("amqplib", async () => {
   };
 });
 
-import { DeadLetterError, mq } from "../../src/message-queue/messageQueue";
+import * as mq from "../../src/message-queue/rabbitmq";
+import { DeadLetterError } from "../../src/message-queue";
 import { QUEUES } from "../../src/message-queue/queues";
 
 const payload = {
@@ -104,6 +113,84 @@ beforeEach(() => {
 afterEach(async () => {
   await mq.close();
   exit.mockRestore();
+});
+
+describe("declaring the queues", () => {
+  it("gives captions one consumer at a time across instances, and transcriptions any number", async () => {
+    await mq.consume(QUEUES.TRANSCRIBE_AUDIO, () => {}, { attempts: 1 }); // opens the connection
+
+    const declared = new Map(
+      broker.publisher!.assertQueue.mock.calls.map(([name, options]) => [
+        name,
+        options,
+      ]),
+    );
+    expect(declared.get(QUEUES.YT_FETCH_CAPTIONS)).toEqual({
+      durable: true,
+      arguments: { "x-single-active-consumer": true },
+    });
+    expect(declared.get(QUEUES.TRANSCRIBE_AUDIO)).toEqual({ durable: true });
+  });
+});
+
+describe("server events", () => {
+  it("broadcasts on the fanout, not persisted", async () => {
+    await mq.broadcast({
+      userId: "user_01",
+      event: "jobUpdated",
+      payload: { audioUploadId: "a1" },
+    });
+
+    const [exchange, routingKey, content, options] =
+      broker.publisher!.publish.mock.calls.at(-1)!;
+    expect(exchange).toBe("server_events");
+    expect(routingKey).toBe("");
+    expect(JSON.parse((content as Buffer).toString())).toEqual({
+      userId: "user_01",
+      event: "jobUpdated",
+      payload: { audioUploadId: "a1" },
+    });
+    expect(options).not.toHaveProperty("persistent");
+  });
+
+  it("hears the fanout on a queue of this connection's own", async () => {
+    const listener = vi.fn();
+    await mq.listenToServerEvents(listener);
+
+    expect(broker.consumer!.assertQueue).toHaveBeenCalledWith("", {
+      exclusive: true,
+      autoDelete: true,
+    });
+    expect(broker.consumer!.bindQueue).toHaveBeenCalledWith(
+      "amq.gen-1",
+      "server_events",
+      "",
+    );
+    expect(broker.consumer!.consume).toHaveBeenCalledWith(
+      "amq.gen-1",
+      expect.any(Function),
+      { noAck: true },
+    );
+
+    const message = {
+      userId: "user_01",
+      event: "replyFinished",
+      payload: { conversationId: "c1" },
+    };
+    broker.deliver!(deliveryOf(JSON.stringify(message)));
+    expect(listener).toHaveBeenCalledWith(message);
+  });
+
+  it("drops a malformed event instead of throwing", async () => {
+    const listener = vi.fn();
+    await mq.listenToServerEvents(listener);
+
+    expect(() => broker.deliver!(deliveryOf("not json"))).not.toThrow();
+    expect(() =>
+      broker.deliver!(deliveryOf(JSON.stringify({ event: "jobUpdated" }))),
+    ).not.toThrow();
+    expect(listener).not.toHaveBeenCalled();
+  });
 });
 
 describe("publishing", () => {

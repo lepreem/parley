@@ -1,11 +1,11 @@
 import { verifyServices } from "@parley/server-kit/runtime/preflight";
-import { mq } from "./message-queue/messageQueue";
+import * as mq from "./message-queue";
 import { pingDb } from "./db";
 import { bucket } from "./storage";
 import { chat, transcription } from "./ai";
-import { workos } from "./auth/auth";
-import { youtubeCaptions } from "./supadata";
-import { UPLOAD_CONFIRM_WINDOW_MS } from "./uploads/uploads";
+import * as auth from "./auth";
+import * as youtubeCaptions from "./youtubeCaptions";
+import * as uploads from "./uploads/uploads";
 
 /**
  * Fail-fast preflight for the API: aborts startup if any third-party
@@ -25,9 +25,10 @@ export function verifyApiServices(): Promise<void> {
     // confirmed in.
     {
       name: "Supabase Storage upload URLs",
-      check: () => bucket.verifyUploadUrlLifetime(UPLOAD_CONFIRM_WINDOW_MS),
+      check: () =>
+        bucket.verifyUploadUrlLifetime(uploads.UPLOAD_CONFIRM_WINDOW_MS),
     },
-    { name: "WorkOS", check: workos.ping },
+    { name: "WorkOS", check: auth.ping },
     { name: "OpenRouter", check: chat.ping },
     { name: "Deepgram", check: transcription.ping },
     { name: "Supadata", check: youtubeCaptions.ping },

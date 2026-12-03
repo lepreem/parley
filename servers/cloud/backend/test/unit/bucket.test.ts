@@ -20,7 +20,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({ storage: { from, ...buckets } }),
 }));
 
-import { bucket } from "../../src/storage/bucket";
+import * as bucket from "../../src/storage/bucket";
 import {
   AUDIO_BUCKET,
   BUCKET_SETTINGS,
@@ -358,7 +358,7 @@ describe("verifySettings", () => {
     live({ [IMAGE_BUCKET]: { file_size_limit: MAX_AUDIO_BYTES } });
 
     await expect(bucket.verifySettings()).rejects.toThrow(
-      /^Bucket "Images" is .*not the storage schema's .*; run npm run storage:push/,
+      /^Bucket "Images" is .*not the storage schema's .*; run bun run storage:push/,
     );
   });
 

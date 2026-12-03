@@ -20,11 +20,11 @@ vi.mock("@supadata/js", async (importOriginal) => {
 });
 
 import { Supadata, SupadataError } from "@supadata/js";
+import * as youtubeCaptions from "../../src/youtubeCaptions";
 import {
   CAPTIONS_MESSAGES,
   CaptionsError,
-  youtubeCaptions,
-} from "../../src/supadata";
+} from "../../src/youtubeCaptions/errors";
 
 const URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 

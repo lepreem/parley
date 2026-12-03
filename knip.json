@@ -1,5 +1,5 @@
 {
-  // Run it as `npm run knip`, which turns off oxc-parser's raw transfer: its
+  // Run it as `bun run knip`, which turns off oxc-parser's raw transfer: its
   // multi-gigabyte buffer fails to allocate in the sandbox.
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
@@ -17,7 +17,7 @@
       ],
       "project": ["**/*.ts"],
       // The plugin executes drizzle.config.ts, which parses (Doppler-backed)
-      // env and throws under a bare `npx knip`. Treated as a plain entry above.
+      // env and throws under a bare `bunx knip`. Treated as a plain entry above.
       "drizzle": false
     },
     "servers/local": {

@@ -141,6 +141,8 @@ type FormatSize = { filesize?: number | null; filesize_approx?: number | null };
 
 /** The parts of yt-dlp's video metadata a fetch reads. */
 export type VideoInfo = FormatSize & {
+  /** The video's title, as its page shows it. */
+  title?: string;
   /** Uploaded caption tracks by language, in YouTube's order. */
   subtitles?: Record<string, CaptionFormat[]>;
   /**
@@ -153,7 +155,7 @@ export type VideoInfo = FormatSize & {
 };
 
 /** The video's metadata, with the audio format a download would pick. */
-async function probe(
+export async function probe(
   url: string,
   abortSignal?: AbortSignal,
 ): Promise<VideoInfo> {
@@ -168,7 +170,7 @@ async function probe(
  * Downloads the audio into `directory` as `audio.<ext>`. yt-dlp aborts when
  * the size is known up front to be over `maxBytes`, leaving a partial file.
  */
-async function downloadAudio(
+export async function downloadAudio(
   url: string,
   directory: string,
   maxBytes: number,
@@ -195,8 +197,6 @@ async function downloadAudio(
 }
 
 /** Startup health check: fails if yt-dlp can't be run. */
-async function ping(): Promise<void> {
+export async function ping(): Promise<void> {
   await run(["--version"]);
 }
-
-export const ytDlp = { probe, downloadAudio, ping };

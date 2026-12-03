@@ -11,8 +11,8 @@ import type {
   ReasoningEffort,
 } from "../../api/models";
 import { useShell } from "../app/shellContext";
-import { useIsGuest } from "../../hooks/auth/useIsGuest";
-import { findYoutubeUrl } from "../../media/youtube";
+import { useCapabilities } from "../../hooks/auth/useCapabilities";
+import { findYoutubeUrl, withoutLink } from "../../media/youtube";
 import { useSources } from "../../sources/useSources";
 import { Icon } from "../ui/Icon";
 import { Meter } from "../ui/Meter";
@@ -90,8 +90,8 @@ export function Composer({
   onSend,
 }: ComposerProps) {
   const { setSourcesOpen } = useShell();
-  // Guests chat in text only; the server refuses their uploads.
-  const guest = useIsGuest();
+  // What the server would refuse isn't offered.
+  const can = useCapabilities();
   const {
     sources,
     addFiles,
@@ -144,7 +144,7 @@ export function Composer({
 
   const candidateUrl = findYoutubeUrl(text);
   const offeredUrl =
-    !guest &&
+    can.attachments &&
     candidateUrl &&
     !dismissedUrls.includes(candidateUrl) &&
     !sources.some((source) => source.youtubeUrl === candidateUrl)
@@ -160,7 +160,7 @@ export function Composer({
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(event.clipboardData.files);
-    if (guest || files.length === 0) return;
+    if (!can.attachments || files.length === 0) return;
     event.preventDefault();
     addFiles(files);
   };
@@ -171,7 +171,12 @@ export function Composer({
         {offeredUrl && (
           <YoutubeOffer
             url={offeredUrl}
-            onAccept={() => addYoutube(offeredUrl)}
+            onAccept={() => {
+              addYoutube(offeredUrl);
+              // The chip stands for the video now, so the link would only
+              // tempt the model to fetch the page as well.
+              onTextChange(withoutLink(text, offeredUrl));
+            }}
             onDismiss={() =>
               setDismissed((current) => ({
                 draftKey,
@@ -210,12 +215,14 @@ export function Composer({
             onChange={(event) => onTextChange(event.target.value)}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            placeholder={guest ? "Ask anything…" : "Ask about your sources…"}
+            placeholder={
+              can.attachments ? "Ask about your sources…" : "Ask anything…"
+            }
             className="block max-h-60 w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] leading-relaxed outline-none placeholder:text-faint"
           />
 
           <div className="flex items-center gap-1 px-2.5 pb-2.5 pt-1">
-            {!guest && (
+            {can.attachments && (
               <AttachMenu
                 onAddFiles={addFiles}
                 onBrowseSources={() => setSourcesOpen(true)}
@@ -233,7 +240,7 @@ export function Composer({
               loading={modelsLoading}
               error={modelsError}
             />
-            {!guest && (
+            {can.chooseEffort && (
               <EffortPicker
                 reasoning={
                   models.find((model) => model.id === modelId)?.reasoning ??
@@ -256,7 +263,7 @@ export function Composer({
                 }
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                   webSearch
-                    ? "bg-signal-tint text-signal-strong"
+                    ? "bg-signal-tint text-signal-ink"
                     : "text-muted hover:bg-sunk hover:text-ink"
                 }`}
               >
@@ -285,7 +292,7 @@ export function Composer({
                 </button>
               </>
             )}
-            {!guest && canDictate() && (
+            {can.dictation && canDictate() && (
               <button
                 type="button"
                 onClick={
@@ -302,7 +309,7 @@ export function Composer({
                 aria-pressed={dictation.status === "recording"}
                 className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
                   dictation.status === "recording"
-                    ? "bg-signal text-white hover:bg-signal-strong"
+                    ? "bg-signal text-on-signal hover:bg-signal-strong"
                     : "text-muted hover:text-ink"
                 }`}
               >
@@ -325,7 +332,7 @@ export function Composer({
                       ? "Stop the reply"
                       : "Waiting for the reply"
                 }
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-signal text-white transition-colors hover:bg-signal-strong disabled:hover:bg-signal"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-signal text-on-signal transition-colors hover:bg-signal-strong disabled:hover:bg-signal"
               >
                 {onStop && !stopping ? (
                   <Icon name="stop" className="h-4 w-4" />
@@ -341,7 +348,7 @@ export function Composer({
                 aria-label="Send message"
                 className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
                   canSendNow
-                    ? "bg-signal text-white hover:bg-signal-strong"
+                    ? "bg-signal text-on-signal hover:bg-signal-strong"
                     : "bg-line text-faint"
                 }`}
               >

@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import type { QueuedYoutube, UploadedAudio } from "@parley/contract";
-import { data } from "../../../core/data";
+import * as data from "../../../core/data";
 import { queueAudioTranscription } from "../../../core/audioTranscription";
-import { files } from "../../../core/files";
-import { mq } from "../../../core/message-queue/messageQueue";
+import * as files from "../../../core/files";
+import * as mq from "../../../core/message-queue/messageQueue";
 import { CTX_KEYS } from "../../../core/keys";
 import type { UploadId } from "@parley/server-kit/ids";
-import { youtubeWatchUrl } from "@parley/contract/youtube";
+import {
+  youtubePlaceholderName,
+  youtubeWatchUrl,
+} from "@parley/contract/youtube";
 
 /**
  * POST /upload/audio — speech audio, stored under an id minted here and queued
@@ -47,17 +50,31 @@ export async function handleYoutubeUpload(c: Context) {
   const youtubeVideoId = c.get(CTX_KEYS.youtubeVideoId);
   const useCaptionsIfAvailable = c.get(CTX_KEYS.useCaptionsIfAvailable);
 
+  // Added before, the same way: the source that's there, not another copy.
+  const existing = await data.jobs.findYoutubeJob(
+    youtubeVideoId,
+    useCaptionsIfAvailable,
+  );
+  if (existing) {
+    return c.json({
+      audioUploadId: existing.audioUploadId,
+      source: "youtube",
+      url,
+    } satisfies QueuedYoutube);
+  }
+
   const audioUploadId: UploadId = randomUUID();
 
-  // Created queued with placeholder metadata. When asked to, the fetch tries
-  // the video's captions first and sends them on as the transcript;
-  // otherwise it writes audio under `audioUploadId` to be transcribed.
+  // Created queued with placeholder metadata, named for the video once the
+  // fetch has its title. When asked to, the fetch tries the video's captions
+  // first and sends them on as the transcript; otherwise it writes audio
+  // under `audioUploadId` to be transcribed.
   await data.jobs.createAudioJob({
     audioUploadId,
     source: "youtube",
     youtubeVideoId,
     useCaptionsIfAvailable,
-    fileName: "YouTube audio",
+    fileName: youtubePlaceholderName(youtubeVideoId),
     mimeType: null,
     sizeBytes: 0,
   });

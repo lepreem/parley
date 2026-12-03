@@ -9,12 +9,11 @@ vi.mock("../../core/db", async () => ({
 }));
 
 vi.mock("../../core/data/images.data", () => ({
-  images: {
-    deleteUnlinkedUnreservedImageAttachments: vi.fn(),
-  },
+  deleteUnlinkedUnreservedImageAttachments: vi.fn(),
 }));
 
-import { messages } from "../../core/data/messages.data";
+import * as messages from "../../core/data/messages.data";
+import { TRANSCRIPT_BLOCK_FIXED_CHARS } from "@parley/server-kit/transcription/promptBlock";
 
 const createdAt = new Date("2026-08-31T00:00:00.000Z");
 
@@ -31,6 +30,9 @@ function historyRow(
     attachmentMimeType: string | null;
     transcriptContent: string | null;
     transcriptCharCount: number | null;
+    fileName: string | null;
+    transcriptSource: "audio" | "video" | "youtube" | null;
+    youtubeVideoId: string | null;
   }> = {},
 ) {
   return {
@@ -45,6 +47,9 @@ function historyRow(
     attachmentMimeType: null,
     transcriptContent: null,
     transcriptCharCount: null,
+    fileName: null,
+    transcriptSource: null,
+    youtubeVideoId: null,
     ...partial,
   };
 }
@@ -52,6 +57,9 @@ function historyRow(
 beforeEach(() => {
   vi.clearAllMocks();
 });
+
+/** What the transcript named talk.mp3 adds besides its text. */
+const transcriptOverhead = TRANSCRIPT_BLOCK_FIXED_CHARS + "talk.mp3".length;
 
 describe("findCreateMessageHistory", () => {
   it("admits history before resolving its image slots", async () => {
@@ -66,6 +74,8 @@ describe("findCreateMessageHistory", () => {
         attachmentKind: "audio",
         transcriptContent: "Transcript",
         transcriptCharCount: 10,
+        fileName: "talk.mp3",
+        transcriptSource: "audio",
       }),
       historyRow({
         attachmentId: "image-1",
@@ -85,8 +95,8 @@ describe("findCreateMessageHistory", () => {
         conversationId: "conversation-1",
         newMessageContentCharCount: 8,
         newTranscriptUploadIds: ["current-audio"],
-        transcriptSeparatorCharCount: 2,
-        maximumContextCharCount: 36,
+        // The current turn, both messages, and the transcript's tags and name.
+        maximumContextCharCount: 34 + transcriptOverhead,
         maximumMessageCount: 49,
         maximumImageCount: 1,
       }),
@@ -96,7 +106,7 @@ describe("findCreateMessageHistory", () => {
         role: "assistant",
         content: "Answer",
         createdAt,
-        transcriptContents: [],
+        transcripts: [],
         images: [],
         contextCharCount: 6,
       },
@@ -105,9 +115,14 @@ describe("findCreateMessageHistory", () => {
         role: "user",
         content: "Question",
         createdAt,
-        transcriptContents: ["Transcript"],
+        transcripts: [
+          {
+            content: "Transcript",
+            label: { name: "talk.mp3", source: "audio", youtubeVideoId: null },
+          },
+        ],
         images: [{ imageUploadId: "image-1", mimeType: "image/png" }],
-        contextCharCount: 20,
+        contextCharCount: 18 + transcriptOverhead,
       },
     ]);
     expect(mockAll).toHaveBeenCalledOnce();

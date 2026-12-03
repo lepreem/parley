@@ -1,7 +1,7 @@
 {
   "name": "parley",
   "private": true,
-  "packageManager": "npm@11.14.1",
+  "packageManager": "bun@1.4.5",
   "workspaces": [
     "client",
     "servers/cloud/backend",
@@ -10,11 +10,11 @@
     "packages/server-kit"
   ],
   "scripts": {
-    "dev": "concurrently -k -n backend,client -c blue,green \"npm run dev --prefix servers/cloud/backend\" \"npm run dev --prefix client\"",
-    "stack": "npm run --silent doppler -- docker compose -f servers/cloud/compose.yaml up --build",
+    "dev": "concurrently -k -n backend,client -c blue,green \"bun run --cwd servers/cloud/backend dev\" \"bun run --cwd client dev\"",
+    "stack": "bun run --silent doppler -- docker compose -f servers/cloud/compose.yaml up --build",
     "doppler": "set -a; [ -f servers/cloud/.env ] && . ./servers/cloud/.env; set +a; exec mise exec -- doppler run --",
-    "dev:local": "cd servers/local && mise exec -- npm run dev",
-    "start:local": "cd servers/local && mise exec -- sh -c 'npm run build --prefix ../../client && npm run build && npm run start:api'",
+    "dev:local": "cd servers/local && mise exec -- bun run dev",
+    "start:local": "cd servers/local && mise exec -- sh -c 'bun run --cwd ../../client build && bun run build && bun run start:api'",
     "knip": "KNIP_DISABLE_RAW_TRANSFER=1 knip",
     "prepare": "simple-git-hooks"
   },
@@ -24,10 +24,10 @@
       "node scripts/eslintStaged.mjs"
     ],
     "{client,servers/cloud/backend,servers/local}/**/*.{css,html,json,md,yaml,yml}": "prettier --write",
-    "{packages,desktop}/**/*.{css,html,js,json,md,ts,tsx,yaml,yml}": "prettier --write"
+    "{packages,desktop,eslint-rules}/**/*.{css,html,js,json,md,mjs,ts,tsx,yaml,yml}": "prettier --write"
   },
   "simple-git-hooks": {
-    "pre-commit": "npx lint-staged"
+    "pre-commit": "bunx lint-staged"
   },
   "devDependencies": {
     "concurrently": "^9.2.5",
@@ -36,5 +36,10 @@
     "mise": "2026.8.6",
     "prettier": "^3.9.6",
     "simple-git-hooks": "^2.13.1"
-  }
+  },
+  "trustedDependencies": [
+    "@fugood/whisper.node",
+    "ffmpeg-static",
+    "mise"
+  ]
 }

@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type DragEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useWebSearchPreference } from "../composer/useWebSearchPreference";
 import { usePermissionModePreference } from "../composer/usePermissionModePreference";
 import {
@@ -13,18 +13,20 @@ import {
 import { useServerReady } from "../../hooks/server/useServerReady";
 import { useChatModelsQuery } from "../../hooks/queries/useModelsQuery";
 import { useServer } from "../../hooks/server/useServer";
-import { useIsGuest } from "../../hooks/auth/useIsGuest";
-import { sectionPath } from "../app/sections";
+import { useCapabilities } from "../../hooks/auth/useCapabilities";
+import { NEW_CHAT_PROJECT_PARAM, sectionPath } from "../app/sections";
 import { MAX_CONTEXT_MESSAGES } from "../../api/messages";
 import { useMessagesQuery } from "../../hooks/queries/useMessagesQuery";
 import { isSourceInFlight, type StagedSource } from "../../sources/types";
 import { useSources } from "../../sources/useSources";
+import { isSourceDrag, readSourceDrag } from "../../sources/sourceDrag";
 import { Composer } from "../composer/Composer";
-import { DropOverlay } from "../composer/DropOverlay";
+import { DropOverlay, type DragKind } from "../composer/DropOverlay";
 import { MessageList } from "./MessageList";
 import type { ChatMessage, ReplyInProgress } from "../../api/messages";
 import type { PendingTurn } from "./types";
 import { sourcesOfMessage, useChatSend } from "./useChatSend";
+import { useProjectsOffered } from "../../hooks/queries/useProjectQueries";
 
 const NEW_CHAT_KEY = "new";
 
@@ -42,6 +44,9 @@ function pendingTurnOf(reply: ReplyInProgress): PendingTurn {
     reloading: false,
     stoppable: true,
     elsewhere: true,
+    ...(reply.toolResultOf === undefined
+      ? {}
+      : { toolResultOf: reply.toolResultOf }),
   };
 }
 
@@ -62,8 +67,15 @@ export function ChatView() {
   const navigate = useNavigate();
   const server = useServer();
   const ready = useServerReady();
-  const guest = useIsGuest();
+  const can = useCapabilities();
   const draftKey = conversationId ?? NEW_CHAT_KEY;
+  const [searchParams] = useSearchParams();
+  const projectsOffered = useProjectsOffered();
+  // Only a chat not yet made can be started in a project.
+  const newChatProjectId =
+    !conversationId && projectsOffered
+      ? (searchParams.get(NEW_CHAT_PROJECT_PARAM) ?? undefined)
+      : undefined;
 
   // Drafts are per chat: switching away and back keeps what you were writing,
   // and the sources already uploading against it.
@@ -72,7 +84,7 @@ export function ChatView() {
   const setText = (value: string) =>
     setTexts((current) => ({ ...current, [draftKey]: value }));
 
-  const { sources, takeSources, restoreSourcesFor, addFiles } =
+  const { sources, takeSources, restoreSourcesFor, addFiles, attachExisting } =
     useSources(draftKey);
   const messagesQuery = useMessagesQuery(conversationId);
   const chatModels = useChatModelsQuery(ready);
@@ -90,7 +102,7 @@ export function ChatView() {
     stop,
   } = useChatSend();
 
-  const [dragging, setDragging] = useState(false);
+  const [dragging, setDragging] = useState<DragKind | null>(null);
   const dragDepth = useRef(0);
 
   const history = messagesQuery.data?.messages;
@@ -147,14 +159,16 @@ export function ChatView() {
       ? modelPick
       : resolveDefaultModel(eligibleIds, defaultId);
   const chosenModel = eligible.find((model) => model.id === modelId);
-  // Kept across models, but only sent to one that offers it. Guests can't
-  // choose; the server refuses it.
+  // Kept across models, but only sent to one that offers it, and only when
+  // the tier lets the user choose; the server refuses it otherwise.
   const effort =
-    !guest && effortPick && chosenModel?.reasoning?.efforts.includes(effortPick)
+    can.chooseEffort &&
+    effortPick &&
+    chosenModel?.reasoning?.efforts.includes(effortPick)
       ? effortPick
       : null;
-  // Likewise: guests can't search, and not every model can.
-  const canSearchWeb = !guest && !!chosenModel?.searchesWeb;
+  // Likewise: not every tier can search, and not every model can.
+  const canSearchWeb = can.webSearch && !!chosenModel?.searchesWeb;
   const webSearch = canSearchWeb && webSearchOn;
   // Only the programs on this computer have permissions to loosen.
   const canChoosePermissions = !!chosenModel?.asksPermission;
@@ -180,6 +194,7 @@ export function ChatView() {
 
     void send({
       conversationId,
+      projectId: newChatProjectId,
       content,
       modelId,
       reasoningEffort: effort,
@@ -227,22 +242,29 @@ export function ChatView() {
     });
   };
 
-  // Guests chat in text only, so a dropped file is left to the browser.
+  // Files off the computer, or a finished source dragged out of the library.
+  // Without attachments, a dropped file is left to the browser.
+  const acceptsDrag = (event: DragEvent) =>
+    can.attachments &&
+    (event.dataTransfer.types.includes("Files") ||
+      isSourceDrag(event.dataTransfer));
   const handleDragEnter = (event: DragEvent) => {
-    if (guest || !event.dataTransfer.types.includes("Files")) return;
+    if (!acceptsDrag(event)) return;
     dragDepth.current += 1;
-    setDragging(true);
+    setDragging(isSourceDrag(event.dataTransfer) ? "library" : "files");
   };
   const handleDragLeave = () => {
     dragDepth.current = Math.max(0, dragDepth.current - 1);
-    if (dragDepth.current === 0) setDragging(false);
+    if (dragDepth.current === 0) setDragging(null);
   };
   const handleDrop = (event: DragEvent) => {
-    if (guest) return;
+    if (!can.attachments) return;
     event.preventDefault();
     dragDepth.current = 0;
-    setDragging(false);
-    addFiles(Array.from(event.dataTransfer.files));
+    setDragging(null);
+    const existing = readSourceDrag(event.dataTransfer);
+    if (existing) attachExisting(existing);
+    else addFiles(Array.from(event.dataTransfer.files));
   };
 
   return (
@@ -250,8 +272,9 @@ export function ChatView() {
       className="relative flex min-h-0 flex-1 flex-col"
       onDragEnter={handleDragEnter}
       onDragOver={(event) => {
-        if (!guest && event.dataTransfer.types.includes("Files"))
-          event.preventDefault();
+        if (!acceptsDrag(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
       }}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -308,7 +331,7 @@ export function ChatView() {
         onSend={handleSend}
       />
 
-      {dragging && <DropOverlay />}
+      {dragging && <DropOverlay kind={dragging} />}
     </main>
   );
 }

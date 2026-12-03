@@ -6,7 +6,9 @@ const {
   mockMarkFinishedAudioDeleted,
   mockDeleteObjects,
   mockDeleteGuestsCreatedBefore,
+  mockAsyncToolCallSweep,
 } = vi.hoisted(() => ({
+  mockAsyncToolCallSweep: vi.fn(),
   mockWithAdvisoryLock: vi.fn(),
   mockFindLedgerEntries: vi.fn(),
   mockMarkFinishedAudioDeleted: vi.fn(),
@@ -15,28 +17,29 @@ const {
 }));
 
 vi.mock("../../src/data/advisoryLock.data", () => ({
-  advisoryLock: {
-    withAdvisoryLock: mockWithAdvisoryLock,
-  },
+  withAdvisoryLock: mockWithAdvisoryLock,
 }));
 vi.mock("../../src/data/storageLedger.data", () => ({
-  storageLedger: {
-    findLedgerEntries: mockFindLedgerEntries,
-    markFinishedAudioDeleted: mockMarkFinishedAudioDeleted,
-  },
+  findLedgerEntries: mockFindLedgerEntries,
+  markFinishedAudioDeleted: mockMarkFinishedAudioDeleted,
 }));
 vi.mock("../../src/data/users.data", () => ({
-  users: { deleteGuestsCreatedBefore: mockDeleteGuestsCreatedBefore },
+  deleteGuestsCreatedBefore: mockDeleteGuestsCreatedBefore,
+}));
+// Tested in asyncToolCalls.test.ts; here it only has to be scheduled.
+vi.mock("../../src/recurring/asyncToolCallSweep", () => ({
+  run: mockAsyncToolCallSweep,
+  intervalMs: 30 * 1000,
 }));
 vi.mock("../../src/uploads/uploads", () => ({
   UPLOAD_CONFIRM_WINDOW_MS: 2 * 60 * 60 * 1000,
-  uploads: { deleteObjects: mockDeleteObjects },
+  deleteObjects: mockDeleteObjects,
 }));
 
-import { recurring } from "../../src/recurring";
+import * as recurring from "../../src/recurring";
 import { every } from "../../src/recurring/every";
-import { guestSweep } from "../../src/recurring/guestSweep";
-import { storageSweep } from "../../src/recurring/storageSweep";
+import * as guestSweep from "../../src/recurring/guestSweep";
+import * as storageSweep from "../../src/recurring/storageSweep";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -50,6 +53,7 @@ beforeEach(() => {
   mockMarkFinishedAudioDeleted.mockResolvedValue(0);
   mockDeleteObjects.mockResolvedValue(undefined);
   mockDeleteGuestsCreatedBefore.mockResolvedValue(0);
+  mockAsyncToolCallSweep.mockResolvedValue(undefined);
 });
 
 describe("guestSweep.run", () => {
@@ -239,6 +243,16 @@ describe("recurring.start", () => {
     await stop();
     await vi.advanceTimersByTimeAsync(3 * HOUR_MS);
     expect(mockWithAdvisoryLock).toHaveBeenCalledTimes(2);
+  });
+
+  it("sweeps background tool calls every 30 seconds", async () => {
+    const stop = recurring.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mockAsyncToolCallSweep).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(60 * 1000);
+    expect(mockAsyncToolCallSweep).toHaveBeenCalledTimes(3);
+    await stop();
   });
 
   it("sweeps guests even when the storage sweep fails", async () => {

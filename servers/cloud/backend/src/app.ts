@@ -14,9 +14,13 @@ import { uploadRouter } from "./routes/upload.router";
 import { authRouter } from "./routes/auth.router";
 import { modelsRouter } from "./routes/models.router";
 import { conversationsRouter } from "./routes/conversations.router";
+import { projectsRouter } from "./routes/projects.router";
 import { speechRouter } from "./routes/speech.router";
+import { profileRouter } from "./routes/profile.router";
 import { handleEvents } from "./controllers/events.controller";
 import { requireAuth } from "./middleware/auth.middleware";
+import * as agentTools from "./agentTools";
+import { audioJobWork } from "./transcription/audioJobWork";
 
 import { verifyApiServices } from "./startup";
 
@@ -74,10 +78,15 @@ export async function createApp() {
   app.route("/jobs", jobsRouter);
   app.route("/models", modelsRouter);
   app.route("/conversations", conversationsRouter);
+  app.route("/projects", projectsRouter);
   app.route("/speech", speechRouter);
+  app.route("/profile", profileRouter);
+  // Every route is mounted by now, so the ones the model can call are found
+  // under their full paths.
+  agentTools.install(app, [audioJobWork]);
 
   // The built client, on the API's own origin, so the session cookie is
-  // first-party. Under `npm run dev` it isn't built and Vite serves it.
+  // first-party. Under `bun run dev` it isn't built and Vite serves it.
   const clientDir = path.resolve(env.CLIENT_DIR);
   if (existsSync(path.join(clientDir, "index.html"))) {
     // Vite names each file under /assets after a hash of its contents, so a

@@ -13,7 +13,7 @@ import {
   uploadImage,
 } from "../api/uploads";
 import { errorMessage } from "../api/http";
-import { audioCopies } from "../media/audioCopies";
+import * as audioCopies from "../media/audioCopies";
 import { prepareSpeech } from "../media/speech";
 import {
   classifyFile,
@@ -23,7 +23,10 @@ import {
   MAX_IMAGES_PER_MESSAGE,
   type FileKind,
 } from "../media/fileKind";
-import { youtubeLabel } from "../media/youtube";
+import {
+  youtubePlaceholderName,
+  youtubeVideoId,
+} from "@parley/contract/youtube";
 import { useDeleteJobMutation } from "../hooks/queries/useJobQueries";
 import { useServer } from "../hooks/server/useServer";
 import { useToast } from "../hooks/toast/useToast";
@@ -299,7 +302,7 @@ export function SourcesProvider({ children }: { children: ReactNode }) {
     (draftKey: string, url: string) => {
       const source = stageSource({
         kind: "youtube",
-        name: youtubeLabel(url),
+        name: youtubePlaceholderName(youtubeVideoId(url) ?? url),
         status: "uploading",
         youtubeUrl: url,
       });
@@ -329,6 +332,10 @@ export function SourcesProvider({ children }: { children: ReactNode }) {
           sourceUploadId: job.audioUploadId,
         }),
       ]);
+      toast.show({
+        kind: "success",
+        message: `${job.fileName} added to the message.`,
+      });
     },
     [appendSources, toast],
   );

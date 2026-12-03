@@ -8,14 +8,14 @@ vi.mock("../../core/db", async () =>
 
 import { AudioTranscriptionJobs, db } from "../../core/db";
 import { deleteAllRows } from "../helpers/inMemoryDb";
-import { jobs } from "../../core/data/jobs.data";
+import * as jobs from "../../core/data/jobs.data";
 
 async function createJob() {
   const audioUploadId = randomUUID();
   await jobs.createAudioJob({
     audioUploadId,
     source: "youtube",
-    fileName: "YouTube audio",
+    fileName: "YouTube video dQw4w9WgXcQ",
     mimeType: null,
     sizeBytes: 0,
   });
@@ -176,7 +176,7 @@ describe("audio jobs", () => {
       await jobs.createAudioJob({
         audioUploadId: youtubeJob,
         source: "youtube",
-        fileName: "YouTube audio",
+        fileName: "YouTube video dQw4w9WgXcQ",
         mimeType: null,
         sizeBytes: 0,
         youtubeVideoId: "dQw4w9WgXcQ",

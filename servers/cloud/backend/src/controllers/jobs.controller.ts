@@ -7,12 +7,12 @@ import {
   jobsListQuerySchema,
 } from "../schema/jobs.schema";
 import { encodeCursor, decodeCursor } from "@parley/server-kit/http/cursor";
-import { uploads } from "../uploads/uploads";
+import * as uploads from "../uploads/uploads";
 import { sign } from "../storage";
-import { data } from "../data";
+import * as data from "../data";
 import { tryCatch } from "@parley/server-kit/runtime/try-catch";
 import { logger } from "@parley/server-kit/runtime/logger";
-import { jobCancellation } from "@parley/server-kit/transcription/jobCancellation";
+import * as jobCancellation from "@parley/server-kit/transcription/jobCancellation";
 
 const log = logger.child({ controller: "jobs" });
 
@@ -27,7 +27,7 @@ export const handleGetTranscribeJob = authed.createHandlers(
     // A transcript-read failure degrades to null rather than failing the job view.
     const [audioJob, transcriptResult] = await Promise.all([
       data.jobs.findAudioJob(userId, audioUploadId),
-      tryCatch(data.transcripts.findTranscripts(userId, [audioUploadId])),
+      tryCatch(data.transcripts.findJobTranscript(userId, audioUploadId)),
     ]);
 
     if (!audioJob) return c.json({ message: "Job not found" }, 404);
@@ -46,7 +46,8 @@ export const handleGetTranscribeJob = authed.createHandlers(
       fileName: audioJob.fileName,
       source: audioJob.source,
       status: audioJob.status,
-      transcript: transcriptResult.data?.get(audioUploadId) ?? null,
+      transcript: transcriptResult.data?.content ?? null,
+      durationSeconds: transcriptResult.data?.durationSeconds ?? null,
       error: audioJob.error,
       youtubeVideoId: audioJob.youtubeVideoId,
     } satisfies Job);

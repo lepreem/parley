@@ -15,15 +15,20 @@ vi.mock("../../core/files", async (importActual) => ({
 }));
 
 vi.mock("../../core/message-queue/messageQueue", async (importActual) => {
-  const { QUEUES } =
+  const { queues: QUEUES } =
     await importActual<
       typeof import("../../core/message-queue/messageQueue")
     >();
-  return { mq: { queues: QUEUES, publish: mockPublish } };
+  return {
+    queues: QUEUES,
+    publish: mockPublish,
+  };
 });
 
 import { Attachments, AudioTranscriptionJobs, db } from "../../core/db";
-import { files, MAX_AUDIO_BYTES } from "../../core/files";
+import * as data from "../../core/data";
+import * as files from "../../core/files";
+import { MAX_AUDIO_BYTES } from "../../core/files";
 import { createApp } from "../../api/app";
 import { originHeaders } from "../helpers/headers";
 import { deleteAllRows } from "../helpers/inMemoryDb";
@@ -197,6 +202,49 @@ describe("POST /upload/youtube", () => {
       url: YT_URL,
       useCaptionsIfAvailable: false,
     });
+  });
+
+  it("names the source for the video until the fetch has its title", async () => {
+    await postYoutube({ youtubeUrl: YT_URL });
+
+    expect(await db.select().from(Attachments)).toEqual([
+      expect.objectContaining({ fileName: "YouTube video dQw4w9WgXcQ" }),
+    ]);
+  });
+
+  it("hands back the source already there when the same video is added again", async () => {
+    const first = (await (
+      await postYoutube({ youtubeUrl: YT_URL })
+    ).json()) as { audioUploadId: string };
+    mockPublish.mockClear();
+
+    const again = await postYoutube({
+      youtubeUrl: "https://youtu.be/dQw4w9WgXcQ?t=90",
+    });
+
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({
+      audioUploadId: first.audioUploadId,
+    });
+    expect(await db.select().from(AudioTranscriptionJobs)).toHaveLength(1);
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it("fetches again for the other caption preference, or after a failure", async () => {
+    const first = (await (
+      await postYoutube({ youtubeUrl: YT_URL })
+    ).json()) as { audioUploadId: string };
+
+    const withCaptions = (await (
+      await postYoutube({ youtubeUrl: YT_URL, useCaptionsIfAvailable: true })
+    ).json()) as { audioUploadId: string };
+    expect(withCaptions.audioUploadId).not.toBe(first.audioUploadId);
+
+    await data.jobs.failAudioJobById(first.audioUploadId, "fetch failed");
+    const retried = (await (
+      await postYoutube({ youtubeUrl: YT_URL })
+    ).json()) as { audioUploadId: string };
+    expect(retried.audioUploadId).not.toBe(first.audioUploadId);
   });
 
   it("returns 400 for a YouTube link that isn't to one video", async () => {

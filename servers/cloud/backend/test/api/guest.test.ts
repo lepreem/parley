@@ -9,17 +9,15 @@ const { mockEnsureUser, mockAdoptGuest, mockGetAuthSessionFromCode } =
   }));
 
 vi.mock("../../src/data/users.data", () => ({
-  users: { ensureUser: mockEnsureUser, adoptGuest: mockAdoptGuest },
+  ensureUser: mockEnsureUser,
+  adoptGuest: mockAdoptGuest,
 }));
 
-vi.mock("../../src/auth/auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/auth/auth")>();
+vi.mock("../../src/auth/workos", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/auth/workos")>();
   return {
     ...actual,
-    workos: {
-      ...actual.workos,
-      getAuthSessionFromCode: mockGetAuthSessionFromCode,
-    },
+    finishSignIn: mockGetAuthSessionFromCode,
   };
 });
 
@@ -81,8 +79,8 @@ describe("POST /auth/guest", () => {
     });
 
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { userId: string; isGuest: boolean };
-    expect(body).toMatchObject({ isGuest: true });
+    const body = (await res.json()) as { userId: string; tier: string };
+    expect(body).toMatchObject({ tier: "guest" });
     expect(body.userId).toMatch(/^guest_[0-9a-f-]{36}$/);
     expect(mockEnsureUser).toHaveBeenCalledWith(body.userId);
 
@@ -90,12 +88,19 @@ describe("POST /auth/guest", () => {
     expect(cookie.header).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
     expect(cookie.header).toContain("HttpOnly");
 
+    // No routing cookie, so Caddy sends the guest by address; one an
+    // account left behind is cleared.
+    const route = res.headers
+      .getSetCookie()
+      .find((header) => header.startsWith(`${COOKIE_KEYS.caddyRoute}=`))!;
+    expect(route).toMatch(/^caddy_route=;.*Max-Age=0/);
+
     const me = await app.request("http://localhost/auth/me", {
       headers: { Cookie: cookie.pair },
     });
     expect(await me.json()).toMatchObject({
       userId: body.userId,
-      isGuest: true,
+      tier: "guest",
     });
   });
 
@@ -107,7 +112,7 @@ describe("POST /auth/guest", () => {
       headers: { Origin: origin, Cookie: await guestCookieHeader(guestId) },
     });
 
-    expect(await res.json()).toMatchObject({ userId: guestId, isGuest: true });
+    expect(await res.json()).toMatchObject({ userId: guestId, tier: "guest" });
     expect(mockEnsureUser).not.toHaveBeenCalled();
     expect(sessionCookieOf(res)).toBeUndefined();
   });
@@ -125,7 +130,7 @@ describe("POST /auth/guest", () => {
 
     expect(await res.json()).toMatchObject({
       userId: "user_01SIGNEDIN",
-      isGuest: false,
+      tier: "free",
     });
     expect(mockEnsureUser).not.toHaveBeenCalled();
   });
@@ -195,6 +200,34 @@ describe("a guest session", () => {
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ message: "Sign in to add files" });
+  });
+});
+
+describe("a guest's routing", () => {
+  it("goes by address, with no caddy_route cookie", async () => {
+    const res = await (
+      await createApp()
+    ).request("http://localhost/auth/me", {
+      headers: { Cookie: await guestCookieHeader(guestId) },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("refuses a caddy_route cookie, clearing it", async () => {
+    // Pointing each guest at a different instance would count one address's
+    // guest turns on several of them.
+    const res = await (
+      await createApp()
+    ).request("http://localhost/auth/me", {
+      headers: {
+        Cookie: `${await guestCookieHeader(guestId)}; ${COOKIE_KEYS.caddyRoute}=${guestId}`,
+      },
+    });
+    expect(res.status).toBe(421);
+    const route = res.headers
+      .getSetCookie()
+      .find((header) => header.startsWith(`${COOKIE_KEYS.caddyRoute}=`));
+    expect(route).toMatch(/^caddy_route=;.*Max-Age=0/);
   });
 });
 

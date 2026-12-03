@@ -11,6 +11,8 @@ import { MIGRATIONS_FOLDER } from "../../scripts/migrations";
 export const HANDWRITTEN_MIGRATIONS = [
   "0004_immutable_messages",
   "0005_tolerate_owner_change",
+  "0011_refuse_every_message_update",
+  "0016_async_tool_calls_immutable",
 ];
 
 /**
@@ -18,7 +20,7 @@ export const HANDWRITTEN_MIGRATIONS = [
  * export`, and the handwritten migrations' triggers on them, for the
  * integration suites to run in their own schema.
  *
- * drizzle-kit's bin.cjs isn't an exported path, and the npm workspace
+ * drizzle-kit's bin.cjs isn't an exported path, and the Bun workspace
  * installs drizzle-kit at the repo root rather than in this package, so it's
  * found beside the package's main entry instead of at a fixed path.
  */

@@ -1,13 +1,77 @@
 import { and, eq, like, lt, sql } from "drizzle-orm";
-import { ChatMessages, Conversations, db, users as Users } from "../db";
-import { GUEST_USER_ID_PATTERN } from "../auth/guestToken";
+import type {
+  Avatar,
+  AvatarColor,
+  AvatarGlyph,
+} from "@parley/contract/avatars";
+import { Conversations, db, users as Users } from "../db";
 
 /**
  * First login creates the row; every later one is a no-op. The auth provider
  * owns identity, so there is nothing to update here.
  */
-async function ensureUser(userId: string) {
+export async function ensureUser(userId: string) {
   await db.insert(Users).values({ id: userId }).onConflictDoNothing();
+}
+
+/**
+ * How they appear: the picture and username they picked, each null when they
+ * haven't picked one (or have no row). The users_avatar_whole check keeps the
+ * two avatar columns set together.
+ */
+export async function findProfile(userId: string) {
+  const [row] = await db
+    .select(profileColumns)
+    .from(Users)
+    .where(eq(Users.id, userId))
+    .limit(1);
+  return toProfile(row);
+}
+
+/**
+ * Saves whichever of their picture and username is given, and returns the
+ * profile as it now stands. A guest's row, or a user whose row was lost, gets
+ * one made, as ensureUser would have.
+ */
+export async function updateProfile(
+  userId: string,
+  changes: { avatar?: Avatar; username?: string | null },
+) {
+  const set = {
+    ...(changes.avatar && {
+      avatarGlyph: changes.avatar.glyph,
+      avatarColor: changes.avatar.color,
+    }),
+    ...(changes.username !== undefined && { username: changes.username }),
+  };
+  const [row] = await db
+    .insert(Users)
+    .values({ id: userId, ...set })
+    .onConflictDoUpdate({ target: Users.id, set })
+    .returning(profileColumns);
+  return toProfile(row);
+}
+
+const profileColumns = {
+  glyph: Users.avatarGlyph,
+  color: Users.avatarColor,
+  username: Users.username,
+};
+
+function toProfile(
+  row:
+    | {
+        glyph: AvatarGlyph | null;
+        color: AvatarColor | null;
+        username: string | null;
+      }
+    | undefined,
+): { avatar: Avatar | null; username: string | null } {
+  return {
+    avatar:
+      row?.glyph && row.color ? { glyph: row.glyph, color: row.color } : null,
+    username: row?.username ?? null,
+  };
 }
 
 /**
@@ -16,45 +80,39 @@ async function ensureUser(userId: string) {
  * sign-in or a year ago, makes no difference. The guest's conversations keep
  * their place in the list: moving them isn't an edit.
  *
- * Only conversations and messages move, because they're all a guest can have:
- * guests chat in text only (refuseGuests on the upload routes). Letting them
+ * Only conversations move, because they're all a guest can have:
+ * guests chat in text only (requireFeature("attachments") on the upload routes). Letting them
  * upload would need more than adding Attachments here. Each stored object's key
  * starts with its owner's id (objectPath in storage/core.ts), so the objects
  * would have to move in storage too, and their storage_ledger rows with them;
  * deleting the guest as this does now would cascade their attachment rows
  * away and unlink them from the moved messages.
  *
- * chat_messages refuses updates (drizzle/0004_immutable_messages.sql), except
- * to the columns its trigger tolerates, which user_id is one of
- * (drizzle/0005_tolerate_owner_change.sql).
+ * Messages go with their conversation: they have no owner of their own.
  */
-async function adoptGuest(guestUserId: string, userId: string) {
+export async function adoptGuest(guestUserId: string, userId: string) {
   await db.transaction(async (tx) => {
     await tx
       .update(Conversations)
       .set({ userId, updatedAt: sql`${Conversations.updatedAt}` })
       .where(eq(Conversations.userId, guestUserId));
-    // updated_at would change on its own (schema.ts's $onUpdate), and the
-    // trigger tolerates only user_id.
-    await tx
-      .update(ChatMessages)
-      .set({ userId, updatedAt: sql`${ChatMessages.updatedAt}` })
-      .where(eq(ChatMessages.userId, guestUserId));
     await tx.delete(Users).where(eq(Users.id, guestUserId));
   });
 }
 
 /**
- * Deletes guests made before `createdBefore`, with everything they made, and
- * returns how many. Guest sessions don't outlast GUEST_SESSION_SECONDS, so
- * past that no one can open what these guests left.
+ * Deletes guests, the users whose ids start with `idPrefix`, made before
+ * `createdBefore`, with everything they made, and returns how many.
  */
-async function deleteGuestsCreatedBefore(createdBefore: Date) {
+export async function deleteGuestsCreatedBefore(
+  createdBefore: Date,
+  { idPrefix }: { idPrefix: string },
+) {
   const deleted = await db
     .delete(Users)
     .where(
       and(
-        like(Users.id, GUEST_USER_ID_PATTERN),
+        like(Users.id, `${escapeLike(idPrefix)}%`),
         lt(Users.createdAt, createdBefore),
       ),
     )
@@ -62,8 +120,7 @@ async function deleteGuestsCreatedBefore(createdBefore: Date) {
   return deleted.length;
 }
 
-export const users = {
-  ensureUser,
-  adoptGuest,
-  deleteGuestsCreatedBefore,
-};
+/** `text` as a LIKE pattern matches it, with its wildcards escaped. */
+function escapeLike(text: string) {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
+}

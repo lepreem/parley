@@ -3,10 +3,39 @@
 Open work on the cloud server, checked against the code on 2026-10-23.
 Paths are under `servers/cloud/backend/`.
 
+## Projects: next steps
+
+The skeleton is in: a project groups chats and gives them instructions
+(`src/data/projects.data.ts`, `src/chat/turn.ts`). Agreed, not built:
+
+1. **A library of sources per project.** Opt-in only: a file transcribed in a
+   project's chat stays that chat's attachment until the person adds it from
+   the project page. Kept in a `project_attachments` table (project,
+   attachment, added at), not an array column, so links can't outlive their
+   file. The storage sweep has to count these links before deleting a file.
+   Nothing is put into the prompt up front: the model gets the titles and a
+   tool to read or search one source, and decides whether to fetch at all
+   (MCP or a tool of our own, still open).
+2. **Default model, effort and web search per project**, for new chats in it.
+3. **Deleting a project's chats with it, and undoing deletes.** Deleting a
+   project now keeps its chats, in no project. Waits on the "sweeper"
+   discussion.
+4. **Projects on the local server.** Cloud only for now
+   (`Server.projects` in the client).
+
+## Limits
+
+Agent tool calls have no cap since 2026-11-30: a reply goes back to the model
+as many times as its tools ask (`src/ai/chat/completion.ts`), and a reply to
+a background tool's result can start more. Stop ends a reply as usual. To
+discuss: limits in general, which to loosen, and usage buckets the person
+manages instead, then the context and
+attachment caps in `src/chat/plan.ts`.
+
 ## Message latency
 
 Every turn logs its timings ("Message preparation operation completed",
-`src/metrics/preparationMetrics.ts`). The last measurement put the model's own time
+`src/metrics/turnMetrics.ts`). The last measurement put the model's own time
 to first token (median 1.76 s) far ahead of everything the server does.
 
 1. **The model.** A faster default, or telling OpenRouter to prefer faster
@@ -16,10 +45,10 @@ to first token (median 1.76 s) far ahead of everything the server does.
    because the database makes its id; with ids made in the app the rest can
    go at once, or in one statement with CTEs.
 3. **`done` waits for the title** on a conversation's first turn
-   (`answerTurn`, `src/chat/turn.ts`). Save the turn without it, write the
+   (`writeReply`, `src/chat/reply.ts`). Save the turn without it, write the
    title when it arrives, and push it to the client.
 4. **An edit deletes dropped images from storage before it streams**
-   (`rewindTo`). The ledger already marks them deleted and the sweep removes
+   (`rewind`, `src/chat/turn.ts`). The ledger already marks them deleted and the sweep removes
    leftovers, so the storage call can run after the stream starts.
 5. **Re-signed image URLs are saved before the model call starts**
    (`resolveImageAttachmentUrls`). Only conversations reopened after ~7 days;
@@ -50,10 +79,13 @@ since only a link they already have is checked.
 
 - **The daily limit** (`youtubeDaily`) counts every video added, cached or
   not. Stop counting the cached ones once they're shown as free.
-- **Later, maybe: search by title.** Parley stores no titles (a source is
-  "YouTube audio"), and getting them means asking YouTube or a service that
-  does. A browsable list would also show unlisted videos someone added, so
-  it should only show public ones.
+- **Later, maybe: search by title.** The cloud names a video's source from
+  its transcript, not its real title (the local server has the real one,
+  from yt-dlp); real titles mean asking YouTube or a service that does, like
+  Supadata's video metadata. A browsable list would also show unlisted videos
+  someone added, so it should only show public ones.
+- **The paste banner** names a video by its id (`youtube/<id>`). The same
+  check could give the name of one Parley already has.
 
 ## YouTube audio in the cloud
 
@@ -69,7 +101,7 @@ audio itself, from the person's own connection.
 ## Move transcription to OpenRouter Whisper
 
 Uploaded files and YouTube videos without captions run on Deepgram
-(`src/ai/ai_transcribe_client/ai_transcribe_client.ts`). When the prepaid
+(`src/ai/transcription/deepgram.ts`). When the prepaid
 credit gets low ($190.07 on 2026-11-03, about 737 hours), move them to
 `openai/whisper-large-v3-turbo` through OpenRouter: $0.0002 to $0.00067 a
 minute against Deepgram's $0.0043. Don't run Whisper on the VPS, as the local
@@ -89,23 +121,25 @@ server does: on its 2 vCores, a long file would slow the whole site.
 
 ## Scaling past one API instance
 
-Nothing needs this yet. Everything below is per process today:
+Nothing needs this yet, and most of it is done: Caddy sends every request of
+one user to the same instance (`caddy_route`, `deploy/parley.caddy`), events
+reach every instance through RabbitMQ's `server_events` fanout, captions have
+a single active consumer, and `API_INSTANCES` divides Deepgram's concurrency
+and the database pool. What's left:
 
-- **Job updates.** `eventHub.send` (`src/sse/hub.ts`) only reaches streams on
-  this instance, and a work queue hands each message to one instance. Fix: a
-  `job_updates` fanout exchange; each instance binds its own exclusive queue
-  and forwards what it hears. Work that must happen once (failing a job) stays
-  on a work queue and publishes to the fanout after.
-- **Rate limits** are counted in memory (`src/memory/rateLimitCounts.ts`).
-  The policies are plain data (`src/rateLimit/policies.ts`) so they can move
-  to a load balancer, which must verify the WorkOS token itself, since most
-  are per user. Caddy needs a plugin (`caddy-ratelimit`) for that. Until
-  then, divide the limits by the replica count.
-- **Refresh replay** (`src/memory/sessionRefreshes.ts`) dedupes refreshes per
-  process.
-- **Shared budgets.** Deepgram's 40 concurrent transcriptions
-  (`getTranscriptionConcurrency`) and the session pooler's 15 connections
-  (`src/db/pool.ts`) have to be split between instances.
+- **Adding the instance.** A second named service in `compose.prod.yaml`
+  (`api-2`, with its own alias), both listed as upstreams in
+  `deploy/parley.caddy`, and `API_INSTANCES=2`. Check the VPS has the memory
+  for another 768 MB.
+- **Fewer connections each.** The deployed API's 7 database connections are
+  split between instances, so two get 3 each where a message turn fires 5
+  queries at once. Needing a second instance means having real users, so fix
+  it then by paying for Supabase: production on its own project, off the dev
+  one, so the deployed API doesn't share the pooler's 15 with development.
+- **The old captions queue.** `yt_fetch_captions` was replaced by
+  `yt_fetch_captions_single_consumer`. Delete the old one from each broker
+  right after this deploys, whatever is left in it
+  (`rabbitmqctl delete_queue yt_fetch_captions`).
 
 ## Naming
 

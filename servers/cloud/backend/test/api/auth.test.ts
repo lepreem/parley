@@ -1,3 +1,4 @@
+import { tierReport } from "@parley/contract/tiers";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { generateKeyPair, SignJWT } from "jose";
 
@@ -19,17 +20,14 @@ const {
   mockInsert: vi.fn(),
 }));
 
-vi.mock("../../src/auth/auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/auth/auth")>();
+vi.mock("../../src/auth/workos", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/auth/workos")>();
   return {
     ...actual,
-    workos: {
-      ...actual.workos,
-      startSignIn: mockStartSignIn,
-      getAuthSessionFromCode: mockGetAuthSessionFromCode,
-      revokeAuthSession: mockRevokeAuthSession,
-      refreshAuthSession: mockRefreshAuthSession,
-    },
+    startSignIn: mockStartSignIn,
+    finishSignIn: mockGetAuthSessionFromCode,
+    endSession: mockRevokeAuthSession,
+    refreshTokens: mockRefreshAuthSession,
   };
 });
 
@@ -46,7 +44,7 @@ import {
   signInCookieHeader,
 } from "../helpers/session";
 import { signAccessToken } from "../helpers/accessTokens";
-import { WORKOS_REDIRECT_URI } from "../../src/auth/auth";
+import { WORKOS_REDIRECT_URI } from "../../src/auth/workos";
 import { COOKIE_KEYS } from "../../src/cookies/session";
 
 describe("GET /auth/me", () => {
@@ -75,13 +73,53 @@ describe("GET /auth/me", () => {
     const res = await (
       await createApp()
     ).request("http://localhost/auth/me", {
-      headers: { Cookie: `${COOKIE_KEYS.session}=${token}` },
+      headers: {
+        Cookie: `${COOKIE_KEYS.session}=${token}; ${COOKIE_KEYS.caddyRoute}=user_01TEST`,
+      },
     });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       userId: "user_01TEST",
       expiresAt: new Date(expiresAtEpochSeconds * 1000).toISOString(),
-      isGuest: false,
+      ...tierReport("free"),
+    });
+  });
+
+  describe("the caddy_route cookie Caddy routes by", () => {
+    async function me(routeCookie?: string) {
+      const token = await signAccessToken({
+        userId: "user_01TEST",
+        sessionId,
+        expiresAtEpochSeconds: Math.floor(Date.now() / 1000) + 300,
+      });
+      const cookies = [`${COOKIE_KEYS.session}=${token}`];
+      if (routeCookie !== undefined) {
+        cookies.push(`${COOKIE_KEYS.caddyRoute}=${routeCookie}`);
+      }
+      return (await createApp()).request("http://localhost/auth/me", {
+        headers: { Cookie: cookies.join("; ") },
+      });
+    }
+
+    it.each([
+      ["missing", undefined],
+      ["another user's", "user_02OTHER"],
+    ])(
+      "refuses a request whose routing cookie is %s, setting the right one",
+      async (_, routeCookie) => {
+        const res = await me(routeCookie);
+
+        expect(res.status).toBe(421);
+        const route = res.headers
+          .getSetCookie()
+          .find((header) => header.startsWith(`${COOKIE_KEYS.caddyRoute}=`));
+        expect(route).toMatch(/^caddy_route=user_01TEST;.*Path=\/;/);
+        expect(route).not.toContain("Max-Age");
+      },
+    );
+
+    it("lets a request through once the cookie names the session's user", async () => {
+      expect((await me("user_01TEST")).status).toBe(200);
     });
   });
 });
@@ -349,6 +387,7 @@ describe("POST /auth/refresh", () => {
     expect(await res.json()).toEqual({
       userId,
       expiresAt: new Date(expiresAtEpochSeconds * 1000).toISOString(),
+      ...tierReport("free"),
     });
     const cookies = res.headers.getSetCookie();
     expect(cookies).toContainEqual(
@@ -386,6 +425,7 @@ describe("POST /auth/refresh", () => {
     expect(await res.json()).toEqual({
       userId,
       expiresAt: new Date(expiresAtEpochSeconds * 1000).toISOString(),
+      ...tierReport("free"),
     });
     expect(res.headers.getSetCookie()).toContainEqual(
       expect.stringMatching(

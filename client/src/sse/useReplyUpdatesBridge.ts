@@ -12,9 +12,10 @@ function showsReplyElsewhere(query: Query) {
 
 /**
  * Reads a chat again once the server says its reply finished, for a page
- * that's only showing how far that reply had got: one reloaded mid-reply, or
- * another tab. A page streaming the reply itself writes the turn into the
- * cache as it ends, so it's left alone.
+ * that's only showing how far that reply had got: one reloaded mid-reply,
+ * another tab, or a reply the server started itself (replyStarted). A page
+ * streaming the reply itself writes the turn into the cache as it ends, so
+ * it's left alone.
  */
 export function useReplyUpdatesBridge(enabled: boolean) {
   const server = useServer();
@@ -23,6 +24,10 @@ export function useReplyUpdatesBridge(enabled: boolean) {
 
   useEffect(() => {
     if (!enabled || !events) return;
+    // Chats with a reply the server started itself, whose finish is read
+    // again even if a refetch meanwhile lost the placeholder below: the
+    // instance writing it may not be the one this page reads from.
+    const startedByServer = new Set<string>();
 
     const stopApprovals = events.subscribe(
       "toolApprovalsChanged",
@@ -30,6 +35,28 @@ export function useReplyUpdatesBridge(enabled: boolean) {
         queryClient.setQueryData(
           queryKeys.toolApprovals(server.id, conversationId),
           approvals,
+        );
+      },
+    );
+    // The model answering a background tool's result: shown as coming, the
+    // way a reply from another tab is, until replyFinished.
+    const stopStarted = events.subscribe(
+      "replyStarted",
+      ({ conversationId, toolResultOf }) => {
+        startedByServer.add(conversationId);
+        queryClient.setQueryData<MessagesResponse>(
+          queryKeys.messages(server.id, conversationId),
+          (data) =>
+            data && !data.replyInProgress
+              ? {
+                  ...data,
+                  replyInProgress: {
+                    content: "",
+                    assistantContent: "",
+                    toolResultOf,
+                  },
+                }
+              : data,
         );
       },
     );
@@ -41,9 +68,10 @@ export function useReplyUpdatesBridge(enabled: boolean) {
           queryKeys.toolApprovals(server.id, conversationId),
           [],
         );
+        const started = startedByServer.delete(conversationId);
         void queryClient.invalidateQueries({
           queryKey: queryKeys.messages(server.id, conversationId),
-          predicate: showsReplyElsewhere,
+          predicate: (query) => started || showsReplyElsewhere(query),
         });
         // A first turn names the chat.
         void queryClient.invalidateQueries({
@@ -60,6 +88,7 @@ export function useReplyUpdatesBridge(enabled: boolean) {
     });
     return () => {
       stopApprovals();
+      stopStarted();
       stopFinished();
       stopModels();
     };

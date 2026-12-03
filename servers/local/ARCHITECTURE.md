@@ -1,6 +1,6 @@
 # Backend architecture
 
-A monolith. Everything under `servers/local/` is a single npm package
+A monolith. Everything under `servers/local/` is a single package
 (`@parley/local`) that runs as one process, `api`: the HTTP service
 clients talk to, with job updates pushed over server-sent events (`GET
 /events`), which also fetches YouTube videos and runs
@@ -88,8 +88,8 @@ until a restart finds it.
 ## Transcription
 
 Audio is transcribed on this machine by whisper.cpp, through the
-`@fugood/whisper.node` binding, whose prebuilt build for this platform npm
-installs (Metal on Apple Silicon, the CPU elsewhere). ffmpeg, from
+`@fugood/whisper.node` binding, whose prebuilt build for this platform the
+install picks (Metal on Apple Silicon, the CPU elsewhere). ffmpeg, from
 `ffmpeg-static`, decodes the file to 16kHz PCM (`core/ai/decodeAudio.ts`);
 Silero voice detection finds the speech, and only that is transcribed, with
 times mapped back to the original (`core/ai/speechOnly.ts`). The language is
@@ -107,7 +107,11 @@ through a Whisper context that stays loaded for five minutes after the last
 one, so the next message doesn't wait for it to load. If the request goes away,
 a recording not yet being transcribed is skipped, and one that is gets to
 finish, because stopping whisper.cpp ties up its context for far longer (see
-`runWhisper`).
+`runWhisper`). The text is then tidied (`tidyDictation`) on the helper model
+that names conversations, with the instructions in server-kit's
+`transcription/dictationTidy.ts`; a failure, a 20-second wait, or an answer
+that doesn't look like the same words cleaned up leaves the text as Whisper
+heard it.
 
 ## External dependencies
 
@@ -196,7 +200,7 @@ writing a stale result if it later finishes.
 One process, `api`, on the user's machine, listening on `127.0.0.1:PORT`
 only. It serves the built client (`client/dist`, `CLIENT_DIR`) on its own
 origin, so the page, the API and its event stream share one origin and one
-port. Under `npm run dev` the client isn't built: Vite serves it on its own
+port. Under `bun run dev` the client isn't built: Vite serves it on its own
 port and calls the API on this one. The desktop app (`desktop/`) starts this
 same process and shows the page in its own window.
 

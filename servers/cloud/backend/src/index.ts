@@ -1,8 +1,10 @@
 import { getEnv } from "./env";
-import { eventHub } from "./sse/hub";
+import { eventHub, relayServerEvents } from "./sse/hub";
 
-import { mq } from "./message-queue/messageQueue";
-import { recurring } from "./recurring";
+import * as mq from "./message-queue";
+import * as recurring from "./recurring";
+import * as agentTools from "./agentTools";
+import * as turns from "./chat/turn";
 import { onShutdown } from "@parley/server-kit/runtime/shutdown";
 import {
   getTranscriptionConcurrency,
@@ -14,7 +16,7 @@ import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { closeServer } from "@parley/server-kit/runtime/closeServer";
 import { createApp } from "./app";
-import { memory } from "./memory";
+import * as memory from "./memory";
 
 const env = getEnv();
 
@@ -23,13 +25,17 @@ const env = getEnv();
 const app = await createApp();
 const port = env.PORT;
 
+// Before the first GET /events, so no stream misses an event sent while it
+// opened.
+await relayServerEvents();
+
 /**
  * How long an idle keep-alive connection stays open. Caddy reuses its
  * connections to the API, and if Node closes one first (by default after
  * about 6 s), a request Caddy sends on it at that moment is reset and the
  * user's request fails. So this outlasts the 60 s Caddy keeps an idle one
  * (deploy/parley.caddy); keep it above that. Shutdown isn't held up by it:
- * server.close() drops idle connections at once.
+ * closeServer() drops idle connections as they go idle.
  */
 const KEEP_ALIVE_TIMEOUT_MS = 65_000;
 
@@ -47,16 +53,30 @@ const TRANSCRIBE_ATTEMPTS = 2;
 
 await mq.consume(mq.queues.TRANSCRIBE_AUDIO, handleTranscribeJob, {
   attempts: TRANSCRIBE_ATTEMPTS,
-  prefetch: await getTranscriptionConcurrency(),
+  prefetch: getTranscriptionConcurrency(),
 });
-// One at a time: Supadata's free plan answers one request a second, and each
-// takes a couple of seconds. A second attempt fetches again, spending another
-// credit, so it's only for a failure saving the captions.
+// One at a time, across every instance: the queue has a single active
+// consumer (SINGLE_ACTIVE_CONSUMER_QUEUES). A second attempt fetches again,
+// spending another credit, so it's only for a failure saving the captions.
 await mq.consume(mq.queues.YT_FETCH_CAPTIONS, handleYoutubeCaptionsJob, {
   attempts: 2,
 });
 
-// The storage and guest sweeps, every hour (src/recurring/).
+// Background tool calls whose work may be done (agentTools/asyncWork.ts).
+// The handler only marks the calls ready and starts their replies, without
+// waiting for them, so a message is settled at once; the calls' rows, not the
+// message, carry them from there, and the sweep picks up any left behind.
+await mq.consume(
+  mq.queues.RESUME_AGENT_TOOL_CALLS,
+  async (work) => {
+    const ready = await agentTools.readyCalls(work);
+    void turns.resumeCalls(ready);
+  },
+  { attempts: 3 },
+);
+
+// The sweeps (src/recurring/): storage and guests every hour, background tool
+// calls every 30 seconds.
 const stopRecurring = recurring.start();
 
 /**
@@ -92,6 +112,10 @@ const REPLY_GRACE_MS = 20_000;
  * delivery goes unacked and the next process reclaims the job under a new
  * claim token, so a transcription that outlasts the grace is simply
  * redelivered.
+ *
+ * A background tool's result being answered is a reply like any other, but
+ * nothing asked for it: its call is claimed before its reply starts, so it's
+ * waited for by itself. The ones not claimed yet are left for the next sweep.
  */
 onShutdown(
   async () => {
@@ -104,6 +128,9 @@ onShutdown(
       // Not left to the server closing: a reply whose page has gone holds no
       // connection.
       memory.repliesInProgress.whenIdle(),
+      // Nor to that: a result's call is claimed before its reply is there to
+      // wait for.
+      memory.resumedCalls.stop(),
     ]);
     // After the work, so a page still open hears how it ended. An open event
     // stream would hold the server open until it ended.

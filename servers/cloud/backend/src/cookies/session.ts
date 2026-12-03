@@ -6,6 +6,7 @@ import { getEnv } from "../env";
 export const COOKIE_KEYS = {
   session: "session",
   refresh: "refresh",
+  caddyRoute: "caddy_route",
   signIn: "sign_in",
 } as const;
 
@@ -30,17 +31,45 @@ function sessionCookieOptions(path: string) {
 /**
  * Where the browser sends each cookie. The refresh token is only ever read
  * by the endpoint that spends it, so it goes there and nowhere else.
+ *
+ * `caddy_route` is for Caddy, not for the API: it holds the session's user
+ * id, which Caddy hashes to pick the API instance (deploy/parley.caddy), so
+ * every request of one user reaches the same instance. Caddy can't read the
+ * id out of the session token, and the token changes on every refresh.
+ * requireAuth checks it against the session, so it can't be pointed at
+ * another user's instance.
+ *
+ * Guests don't get one, so Caddy sends them by address. Their chat limit
+ * counts per address (guestChatTurn), and a new guest is one click away:
+ * routed by user, one address's guests would be counted on several
+ * instances.
  */
 const AUTH_COOKIES = {
   session: { name: COOKIE_KEYS.session, path: "/" },
   refresh: { name: COOKIE_KEYS.refresh, path: "/auth/refresh" },
+  caddyRoute: { name: COOKIE_KEYS.caddyRoute, path: "/" },
 };
+
+/**
+ * Sets `caddy_route` to an account's user. No max-age, like the session
+ * cookie, so both go when the browser closes.
+ */
+export function setCaddyRouteCookie(c: Context, userId: string): void {
+  const { caddyRoute } = AUTH_COOKIES;
+  setCookie(c, caddyRoute.name, userId, sessionCookieOptions(caddyRoute.path));
+}
+
+export function clearCaddyRouteCookie(c: Context): void {
+  const { caddyRoute } = AUTH_COOKIES;
+  deleteCookie(c, caddyRoute.name, sessionCookieOptions(caddyRoute.path));
+}
 
 export function setAuthCookies(
   c: Context,
-  tokens: { accessToken: string; refreshToken: string },
+  tokens: { userId: string; accessToken: string; refreshToken: string },
 ): void {
   const { session, refresh } = AUTH_COOKIES;
+  setCaddyRouteCookie(c, tokens.userId);
   setCookie(
     c,
     session.name,
@@ -58,7 +87,8 @@ export function setAuthCookies(
 /**
  * A guest has no refresh token, only the session cookie. It's kept for as
  * long as the session lasts, closed browser or not: losing it loses the
- * guest's chats.
+ * guest's chats. An account's `caddy_route` left behind goes, so the guest
+ * is routed by address.
  */
 export function setGuestCookie(
   c: Context,
@@ -66,6 +96,7 @@ export function setGuestCookie(
   maxAgeSeconds: number,
 ): void {
   const { session } = AUTH_COOKIES;
+  clearCaddyRouteCookie(c);
   setCookie(c, session.name, token, {
     ...sessionCookieOptions(session.path),
     maxAge: maxAgeSeconds,

@@ -1,6 +1,6 @@
 # Backend architecture
 
-A monolith. Everything under `backend/` is a single npm package
+A monolith. Everything under `backend/` is a single package
 (`@parley/cloud`) that runs as one process, `api`:
 
 - the HTTP service clients talk to, with job updates pushed over server-sent
@@ -10,7 +10,7 @@ A monolith. Everything under `backend/` is a single npm package
 - transcription, which it takes from a RabbitMQ queue. See
   [Why transcription runs in the API](#why-transcription-runs-in-the-api).
 
-- YouTube captions, which it fetches from Supadata (`src/supadata/`), taking
+- YouTube captions, which it fetches from Supadata (`src/youtubeCaptions/`), taking
   each video from a RabbitMQ queue too.
 
 The source is all in `src/`, entry point `src/index.ts`. `scripts/` holds the
@@ -20,13 +20,17 @@ one-shots (migrate, baseline, push-storage) and `test/` the tests.
 
 A folder under `src/` is named for one of two things:
 
-- **A technology**, which it keeps behind one interface: `db/` and `data/`
-  (Postgres through Drizzle), `storage/` (the Supabase bucket),
-  `message-queue/` (RabbitMQ), `ai/` (OpenRouter and Deepgram), `supadata/`
-  (YouTube captions), `sse/`,
-  `memory/` (state held in this process) and `recurring/` (work on a timer).
-  The file names inside say what the app uses it for: `memory/historyText.ts`,
-  `recurring/guestSweep.ts`.
+- **A kind of service**, which it keeps behind one interface: `db/` and
+  `data/` (Postgres through Drizzle), `storage/` (the Supabase bucket),
+  `message-queue/` (RabbitMQ), `ai/` (OpenRouter and Deepgram), `auth/`
+  (WorkOS), `youtubeCaptions/` (Supadata), `sse/`, `memory/` (state held in
+  this process) and `recurring/` (work on a timer). The folder is named for
+  what the service does, never for the company: the company is one file
+  inside (`auth/workos.ts`, `message-queue/rabbitmq.ts`,
+  `ai/chat/openRouter.ts`), and the folder's `index.ts` is the interface the
+  rest of the app uses. Switching companies changes that folder, and the
+  interface as little as it can. The file names inside say what the app uses
+  it for: `memory/historyText.ts`, `recurring/guestSweep.ts`.
 - **What the app does**, combining those: `chat/`, `transcription/`,
   `uploads/`, plus `controllers/`, `routes/`, `middleware/` and `schema/` for
   HTTP.
@@ -40,8 +44,9 @@ Lint (`eslint.config.js`) holds the technology folders to this:
   `memory/`, so that folder lists everything a second instance wouldn't share.
 - `setInterval` goes in `recurring/`, so that folder lists everything that runs
   over and over.
-- `memory/`, `recurring/`, `storage/`, `ai/` and `message-queue/` are imported
-  through their entry file only (`local/public-module-entry`).
+- The service folders are imported through their entry file only
+  (`local/public-module-entry`), and a folder that owns a library must have
+  one: lint refuses to start otherwise.
 
 ## Attachment vocabulary
 
@@ -64,12 +69,21 @@ starting half-alive.
 Defined in `src/message-queue/queues.ts`, each named for what its consumer
 does with a message, with `yt_` on the ones only YouTube uploads go through:
 
-| Queue               | Producer → Consumer | Payload                          |
-| ------------------- | ------------------- | -------------------------------- |
-| `yt_fetch_captions` | api → api           | `{ audioUploadId, url, userId }` |
-| `transcribe_audio`  | api → api           | `{ audioUploadId }`              |
+| Queue                               | Producer → Consumer | Payload                          |
+| ----------------------------------- | ------------------- | -------------------------------- |
+| `yt_fetch_captions_single_consumer` | api → api           | `{ audioUploadId, url, userId }` |
+| `transcribe_audio`                  | api → api           | `{ audioUploadId }`              |
+| `resume_agent_tool_calls`           | api → api           | `{ kind, resourceId, userId }`   |
 
-The API publishes to both and consumes them too. A queue is what keeps an
+The API publishes to all three and consumes them too.
+
+`resume_agent_tool_calls` says background work an agent tool started may be
+done, like a video's captions after `add_youtube_transcript`. Its consumer
+marks the calls waiting on it ready and asks the model again with the result,
+as a new message in the chat (`src/agentTools/asyncWork.ts`). The calls'
+rows in `async_tool_calls` carry them from there, not the message: a sweep
+every 30 seconds (`src/recurring/asyncToolCallSweep.ts`) picks up any whose
+message was lost or whose chat was busy. A queue is what keeps an
 upload's job across a restart or deploy, and what holds back the ones over
 the concurrency limit until there's room.
 
@@ -77,10 +91,17 @@ Each consumer sets how many messages it works on at once,
 `mq.consume(queue, handler, { attempts, prefetch })`, 1 unless it says
 otherwise. `transcribe_audio` takes `getTranscriptionConcurrency()`
 (`src/transcription/transcribeJob.ts`): 40, under the 50 transcriptions Deepgram runs at
-once for a project. Every API instance together has to stay under that, so
-once there are several, each one's share comes from the load balancer.
-`yt_fetch_captions` stays at 1: Supadata's free plan answers one request a
-second, and each takes a couple of seconds.
+once for a project, divided by `API_INSTANCES` so every instance together
+stays under it. Captions go one at a time across every instance: their queue
+has RabbitMQ's single active consumer (`SINGLE_ACTIVE_CONSUMER_QUEUES`), so
+only one instance's consumer gets messages and another takes over if it
+goes. Supadata's free plan answers one request a second, and each takes a
+couple of seconds.
+
+Events for the GET /events streams don't go through a queue: `eventHub.send`
+broadcasts on the `server_events` fanout exchange, every instance listens on
+a queue of its own, and the one holding the user's streams writes the event.
+A job finishes on whichever instance took it, which needn't be the user's.
 
 Each consumer also sets how many attempts a message gets. A handler fails an attempt by
 throwing, and the next attempt runs 2 seconds later in the same process.
@@ -113,7 +134,7 @@ reconnects in-process; the platform's restart policy brings it back.
     └── GET /events: jobUpdated to the user's streams ──▶ browser
 ```
 
-A YouTube upload publishes `yt_fetch_captions` instead
+A YouTube upload publishes `yt_fetch_captions_single_consumer` instead
 (`src/transcription/youtubeCaptionsJob.ts`): the API fetches the video's
 captions from Supadata, which fetches them from its own IPs because YouTube
 blocks this server's, and saves them as the transcript. A video without
@@ -161,7 +182,8 @@ There are two kinds of stream, and both are read with fetch, not EventSource
 (EventSource can't POST):
 
 - **A chat reply** is the response to the POST or PATCH that asks for it:
-  `delta` per model chunk, then `done`, `cancelled` or `error`, and then it
+  `delta` per model chunk (with `activity` and `toolCall` as the model works),
+  then `done`, `cancelled` or `error`, and then it
   closes. The turn runs apart from the connection, so a client that leaves
   mid-reply still gets the turn saved.
 - **`GET /events`** stays open for as long as the page does. It carries
@@ -170,7 +192,7 @@ There are two kinds of stream, and both are read with fetch, not EventSource
 
 | What                                       | Where                                                     |
 | ------------------------------------------ | --------------------------------------------------------- |
-| A chat reply's stream                      | `src/chat/replyStream.ts`                                 |
+| A chat reply's stream                      | `src/chat/reply.ts`, started by `src/chat/turn.ts`        |
 | Replies being written, for stop and reload | `src/memory/repliesInProgress.ts`                         |
 | The queue between a reply and its stream   | `@parley/server-kit/sse/eventQueue`                       |
 | `GET /events`, one stream per user         | `src/sse/hub.ts`, `src/controllers/events.controller.ts`  |
@@ -182,7 +204,7 @@ There are two kinds of stream, and both are read with fetch, not EventSource
 
 `/auth/login` sends the browser to WorkOS and leaves it a ten-minute
 `sign_in` cookie holding two secrets WorkOS made for this sign-in: a `state`
-and a PKCE verifier (`workos.startSignIn`). `/auth/callback` signs someone in
+and a PKCE verifier (`auth.startSignIn`). `/auth/callback` signs someone in
 only when the `state` WorkOS hands back matches the cookie, and WorkOS trades
 the code for a session only when given the verifier. So a callback link works
 in the browser that started the sign-in and nowhere else: sent to another
@@ -195,25 +217,28 @@ its dashboard's "impersonate user".
 
 ## Guests
 
-Someone can chat without an account. A guest is a user like any other, under
-an id the API makes (`guest_<uuid>`), and its session cookie holds a token the
-API signs itself (`src/auth/guestToken.ts`) rather than one from WorkOS.
-`requireAuth` accepts either and sets `isGuest`; everything behind it works
-by `userId` as before.
+Someone can chat without an account. A guest is a user like any other, on the
+`guest` tier (`@parley/contract/tiers`), under an id the API makes
+(`guest_<uuid>`), and its session cookie holds a token the API signs itself
+rather than one from WorkOS. Everything only guests have is in `src/guest/`
+(`guest.<what>`): the token, starting a session, moving to an account, and
+deleting expired guests. `requireAuth` accepts either token and sets the
+tier; everything behind it works by `userId` and tier, and never asks whether
+someone is a guest.
 
 Signing in keeps what a guest made. The guest's cookie is still there when
 WorkOS sends them back to `/auth/callback`, which moves the guest's
 conversations and messages to their account and deletes the guest, in one
-transaction (`users.adoptGuest`). The account can be new or years old.
+transaction (`guest.moveToAccount`, then `users.adoptGuest`). The account can be new or years old.
 
 What a guest can't do, because it costs money nobody is accountable for:
 
-- **Upload.** Guests chat in text only (`refuseGuests` on `/upload`). Each
+- **Upload.** Guests chat in text only (`requireFeature("attachments")` on `/upload`). Each
   stored object's key starts with its owner's id, so letting guests upload
   means moving their objects in storage when they sign in; see
   `users.adoptGuest`.
 - **Use a model that costs more than $0.10 in / $0.50 out** per million
-  tokens, GPT-6 Luna's price (`chat.listGuestModels`).
+  tokens, GPT-6 Luna's price (the guest tier's `modelPriceCeiling`).
 - **Spend from the main OpenRouter key.** Guest turns, titles included, go
   through `OPENROUTER_GUEST_API_KEY`, whose credit limit in OpenRouter is the
   hard cap on guest spending. Without it, and `GUEST_SESSION_SECRET`, there is
@@ -223,8 +248,8 @@ What a guest can't do, because it costs money nobody is accountable for:
   one click away.
 
 A guest session lasts thirty days from when it starts, and nothing extends it.
-The hourly guest sweep (`src/recurring/guestSweep.ts`) deletes guests a day
-past that, with what they made.
+The hourly guest sweep (`src/recurring/guestSweep.ts`, calling
+`guest.deleteExpired`) deletes guests a day past that, with what they made.
 
 ## Deployment & scaling
 
@@ -244,23 +269,35 @@ what it has and its conversation is free (`onShutdown` in `src/index.ts`).
 The whole shutdown has 30 seconds, and `stop_grace_period` in `compose.yaml`
 has to stay above that or Docker kills the container mid-reply. A reply cut
 off by a real crash is still lost, and its conversation refuses messages
-until the claim's ten-minute lease runs out.
+until the claim's ten-minute lease runs out. A background tool's result being
+answered is waited for the same way (`memory.resumedCalls`); one not started
+is left for the next sweep.
 
 Stopping a reply, by the stop button, a time limit or shutdown, doesn't rely
 on `fetch` honouring its abort signal: Node's stops following it once the
 request has been garbage collected, seconds into a stream
-(`src/ai/ai_chat_client/untilAborted.ts`).
+(`untilAborted` in `@parley/server-kit`).
 
-Running more than one instance needs more than a replica count. Everything
-in `src/memory/` (`memory.<what>` in the code) lives in the process that
-wrote it: the model lists, the history text below, the rate limit counts, the
-session refreshes, and the replies being written, so a stop request or a
-reloaded page has to reach the instance writing the reply. Lint keeps new
-state in that folder. Event streams are per process too, in `src/sse/` (see
-the root TODO.md). The instances have to split the transcription concurrency between them (see
-[Message queues](#message-queues)), and each holds its own database
-connections out of the session pooler's fixed budget, so adding one means
-shrinking the pool in `src/db/pool.ts`.
+Everything in `src/memory/` (`memory.<what>` in the code) lives in the
+process that wrote it: the model lists, the history text below, the rate
+limit counts, the session refreshes, and the replies being written. Lint
+keeps new state in that folder. So with several instances, every request of
+one user has to reach the same one: a stop request or a reloaded page has to
+find the instance writing the reply. Caddy hashes the `caddy_route` cookie,
+which the API sets to the session's user beside the session cookie
+(`src/cookies/session.ts`), and sends `/auth/*` and guests by the client's
+address, since those limits count per address (`deploy/parley.caddy`). A
+guest gets no `caddy_route`: a new guest is one click away, so routed by
+user, one address's guests would be counted on several instances.
+`requireAuth` answers a request whose `caddy_route` isn't the account's
+user, or is there at all for a guest, with a 421 and the cookie put right,
+and the client sends it again.
+
+`API_INSTANCES` (`compose.prod.yaml`) is how many instances there are. It
+divides what they share: Deepgram's concurrency (see
+[Message queues](#message-queues)) and the deployed API's share of the
+session pooler (`databasePool` in `src/db/pool.ts`). What's left before
+adding one is in the root TODO.md.
 
 ### History text cache
 
@@ -283,13 +320,14 @@ indirect, is part of a message and needs the trigger too;
 `test/unit/immutableTables.test.ts` fails, naming the table, until it has one.
 
 A trigger can name columns it tolerates changes to
-(`refuse_update('user_id')`, `drizzle/0005_tolerate_owner_change.sql`): an
+(`refuse_update('some_column')`, `drizzle/0005_tolerate_owner_change.sql`): an
 UPDATE that changes only those goes through, and any other column is still
 refused. The list says what may change, never what may not, so a new column is
-guarded without anyone remembering to. `chat_messages` tolerates `user_id`, so
-a guest's messages can move to their account. A column belongs on the list only
-if changing it leaves the text as it was; the same test holds each trigger to
-the list it keeps (`TOLERATED_UPDATES`).
+guarded without anyone remembering to. No trigger tolerates anything today:
+messages have no owner of their own (their conversation's is theirs), so a
+guest signing in moves only conversations. A column belongs on a list only if
+changing it leaves the text as it was; the same test holds each trigger to the
+list it keeps (`TOLERATED_UPDATES`).
 
 ### Schema changes
 
@@ -297,19 +335,19 @@ Deploys build the database from the migrations in `drizzle/`, through the
 `migrate` one-shot (`dist/migrate.js`), never from `schema.ts` directly. So
 a change to `schema.ts` comes with its migration:
 
-1. Edit `src/db/schema.ts`. `npm run db` (push) is fine for trying it on
+1. Edit `src/db/schema.ts`. `bun run db` (push) is fine for trying it on
    your own database.
-2. `npm run db:generate`, and commit the new file in `drizzle/` with the
+2. `bun run db:generate`, and commit the new file in `drizzle/` with the
    change. `test/unit/migrations.test.ts` fails until you do.
 
 What `schema.ts` can't express, such as the triggers above, goes in a
-migration written by hand: `npm run db:generate -- --custom --name <name>`
-makes the empty file. Push doesn't apply those, so run `npm run db:migrate`
+migration written by hand: `bun run db:generate -- --custom --name <name>`
+makes the empty file. Push doesn't apply those, so run `bun run db:migrate`
 for them; add the file to `HANDWRITTEN_MIGRATIONS` in
 `test/helpers/schemaSql.ts` so the integration suites get it too.
 
 A database made with push rather than migrations (the existing ones were)
-needs `npm run db:baseline` once before its first `migrate`: it checks the
+needs `bun run db:baseline` once before its first `migrate`: it checks the
 schema is all there and records the migrations as applied.
 
 ## Why transcription runs in the API

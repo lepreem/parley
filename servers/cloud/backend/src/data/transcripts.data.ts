@@ -8,14 +8,16 @@ import {
   type Executor,
 } from "../db";
 
-import { jobs } from "./jobs.data";
+import * as jobs from "./jobs.data";
 import type { JobSource } from "@parley/contract";
 import {
+  durationOf,
   transcriptText,
   type TranscriptSegment,
 } from "@parley/server-kit/transcription/transcript";
 import type { UploadId } from "@parley/server-kit/ids";
-import { attachments } from "./attachments.data";
+import type { TranscriptLabel } from "@parley/server-kit/transcription/promptBlock";
+import * as attachments from "./attachments.data";
 
 /**
  * The transcript a completed job produced. Lives here, not in the job row
@@ -54,16 +56,24 @@ async function insertTranscript(
  * crash can't leave a job stuck `processing` with a transcript already written
  * (or a completed job with none).
  */
-async function saveCompletedTranscript(
+export async function saveCompletedTranscript(
   audioUploadId: UploadId,
   transcript: TranscriptToSave,
   claimToken: string,
+  /** The source's name from now on, when the transcript is what names it. */
+  name?: string,
 ) {
   return db.transaction(async (tx) => {
     const ownsJob = await jobs.completeAudioJob(audioUploadId, claimToken, tx);
     if (!ownsJob) return false;
 
     await insertTranscript(audioUploadId, transcript, tx);
+    if (name) {
+      await tx
+        .update(Attachments)
+        .set({ fileName: name })
+        .where(eq(Attachments.attachmentId, audioUploadId));
+    }
     return true;
   });
 }
@@ -74,19 +84,23 @@ async function saveCompletedTranscript(
  * matches YouTube transcripts, the text of a public video, and the caller
  * copies it into a job of its own rather than linking anyone to this one.
  *
- * The video's captions are only for a request that takes them.
+ * The video's captions are only for a request that takes them. Comes with
+ * the name that job's source was given, which a copy takes too.
  */
-async function findYoutubeTranscript(
+export async function findYoutubeTranscript(
   youtubeVideoId: string,
   { useCaptionsIfAvailable }: { useCaptionsIfAvailable: boolean },
 ) {
   const [row] = await db
     .select({
-      content: TranscriptContents.content,
-      segments: TranscriptContents.segments,
-      language: TranscriptContents.language,
-      fromCaptions: TranscriptContents.fromCaptions,
-      charCount: TranscriptContents.charCount,
+      name: Attachments.fileName,
+      transcript: {
+        content: TranscriptContents.content,
+        segments: TranscriptContents.segments,
+        language: TranscriptContents.language,
+        fromCaptions: TranscriptContents.fromCaptions,
+        charCount: TranscriptContents.charCount,
+      },
     })
     .from(AudioTranscriptionJobs)
     .innerJoin(
@@ -95,6 +109,10 @@ async function findYoutubeTranscript(
         TranscriptContents.audioUploadId,
         AudioTranscriptionJobs.audioUploadId,
       ),
+    )
+    .innerJoin(
+      Attachments,
+      eq(Attachments.attachmentId, AudioTranscriptionJobs.audioUploadId),
     )
     .where(
       and(
@@ -112,14 +130,14 @@ async function findYoutubeTranscript(
 
 type ReusableTranscript = NonNullable<
   Awaited<ReturnType<typeof findYoutubeTranscript>>
->;
+>["transcript"];
 
 /**
  * A YouTube job that starts out completed, with a copy of a transcript the
  * video already has, in one transaction. Nothing is fetched or transcribed
  * for it, so no audio is recorded for it either.
  */
-async function createReusedYoutubeJob(
+export async function createReusedYoutubeJob(
   job: Omit<Parameters<typeof jobs.createAudioJob>[0], "status">,
   transcript: ReusableTranscript,
 ) {
@@ -132,17 +150,60 @@ async function createReusedYoutubeJob(
   });
 }
 
-/** Bodies for a set of turns at once, keyed by audioUploadId — the batched context read. */
-async function findTranscripts(
+/**
+ * Bodies for a set of turns at once, keyed by audioUploadId, each with what
+ * the model is told about where it came from — the batched context read.
+ */
+export async function findTranscripts(
   userId: string,
   audioUploadIds: readonly string[],
-): Promise<Map<string, string>> {
-  if (audioUploadIds.length === 0) return new Map<string, string>();
+): Promise<Map<string, { content: string; label: TranscriptLabel }>> {
+  if (audioUploadIds.length === 0) return new Map();
 
   const rows = await db
     .select({
       audioUploadId: TranscriptContents.audioUploadId,
       content: TranscriptContents.content,
+      name: Attachments.fileName,
+      source: AudioTranscriptionJobs.source,
+      youtubeVideoId: AudioTranscriptionJobs.youtubeVideoId,
+    })
+    .from(TranscriptContents)
+    .innerJoin(
+      Attachments,
+      eq(Attachments.attachmentId, TranscriptContents.audioUploadId),
+    )
+    .innerJoin(
+      AudioTranscriptionJobs,
+      eq(
+        AudioTranscriptionJobs.audioUploadId,
+        TranscriptContents.audioUploadId,
+      ),
+    )
+    .where(
+      and(
+        attachments.userOwnsAttachments({ userId, kind: "audio" }),
+        inArray(TranscriptContents.audioUploadId, [...audioUploadIds]),
+      ),
+    );
+
+  return new Map(
+    rows.map(({ audioUploadId, content, ...label }) => [
+      audioUploadId,
+      { content, label },
+    ]),
+  );
+}
+
+/**
+ * A job's transcript as its own page shows it: the text, and how long the
+ * recording runs. Null when the person has no transcript by that id.
+ */
+export async function findJobTranscript(userId: string, audioUploadId: string) {
+  const [row] = await db
+    .select({
+      content: TranscriptContents.content,
+      segments: TranscriptContents.segments,
     })
     .from(TranscriptContents)
     .innerJoin(
@@ -152,11 +213,14 @@ async function findTranscripts(
     .where(
       and(
         attachments.userOwnsAttachments({ userId, kind: "audio" }),
-        inArray(TranscriptContents.audioUploadId, [...audioUploadIds]),
+        eq(TranscriptContents.audioUploadId, audioUploadId),
       ),
-    );
+    )
+    .limit(1);
 
-  return new Map(rows.map((row) => [row.audioUploadId, row.content]));
+  return row
+    ? { content: row.content, durationSeconds: durationOf(row.segments) }
+    : null;
 }
 
 export type StoredTranscriptAttachment = {
@@ -167,7 +231,7 @@ export type StoredTranscriptAttachment = {
 };
 
 /** Ordered transcription attachments grouped by chat message. */
-async function findMessageTranscriptAttachments(
+export async function findMessageTranscriptAttachments(
   userId: string,
   messageIds: readonly string[],
 ): Promise<Map<string, StoredTranscriptAttachment[]>> {
@@ -223,11 +287,3 @@ async function findMessageTranscriptAttachments(
 
   return transcriptionsByMessageId;
 }
-
-export const transcripts = {
-  saveCompletedTranscript,
-  findYoutubeTranscript,
-  createReusedYoutubeJob,
-  findTranscripts,
-  findMessageTranscriptAttachments,
-};

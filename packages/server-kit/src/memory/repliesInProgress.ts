@@ -28,12 +28,17 @@ export function createRepliesInProgress() {
 
   return {
     /**
-     * Adds an entry for the reply to `content`. Call `remove` on it once the
+     * Adds an entry for the reply to `content` (a background tool's result,
+     * when `toolResultOf` names the tool). Call `remove` on it once the
      * reply is saved or failed; a later entry under the same key replaces this one.
      */
-    add(key: string, content: string) {
+    add(key: string, content: string, toolResultOf?: string) {
       const entry = {
-        reply: { content, assistantContent: "" },
+        reply: {
+          content,
+          assistantContent: "",
+          ...(toolResultOf === undefined ? {} : { toolResultOf }),
+        },
         controller: new AbortController(),
       };
       entries.set(key, entry);

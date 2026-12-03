@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { QueuedYoutube, UploadedAudio } from "@parley/contract";
-import { data } from "../data";
-import { audioTranscription } from "../transcription/audioTranscription";
-import { uploads } from "../uploads/uploads";
-import { mq } from "../message-queue/messageQueue";
+import * as data from "../data";
+import * as audioTranscription from "../transcription/audioTranscription";
+import * as uploads from "../uploads/uploads";
+import * as mq from "../message-queue";
 import { authed } from "../middleware/auth.middleware";
 import { validate } from "../middleware/validate.middleware";
 import {
@@ -12,7 +12,10 @@ import {
 } from "../schema/upload.schema";
 import { ALREADY_CONFIRMED, uploadRejection } from "../uploads/uploadRejection";
 import type { UploadId } from "@parley/server-kit/ids";
-import { youtubeWatchUrl } from "@parley/contract/youtube";
+import {
+  youtubePlaceholderName,
+  youtubeWatchUrl,
+} from "@parley/contract/youtube";
 import { eventHub } from "../sse/hub";
 
 /**
@@ -102,9 +105,9 @@ export const CAPTIONS_ONLY =
 
 /**
  * POST /upload/youtube — a YouTube video, whose captions are fetched out of
- * band (src/transcription/youtubeCaptionsJob.ts). A video someone has already
- * transcribed isn't fetched again: the job starts out completed, with a copy
- * of that transcript.
+ * band (src/transcription/youtubeCaptionsJob.ts). A video the person already
+ * has gives back that source. One someone else has transcribed isn't fetched
+ * again: the job starts out completed, with a copy of that transcript.
  */
 export const handleYoutubeUpload = authed.createHandlers(
   validate("json", youtubeUploadSchema),
@@ -119,13 +122,23 @@ export const handleYoutubeUpload = authed.createHandlers(
       return c.json({ message: CAPTIONS_ONLY }, 400);
     }
 
+    // They've added it before: the source they have, not another copy.
+    const own = await data.jobs.findOwnYoutubeJob(userId, youtubeVideoId);
+    if (own) {
+      return c.json({
+        audioUploadId: own.audioUploadId,
+        source: "youtube",
+        url,
+      } satisfies QueuedYoutube);
+    }
+
     const audioUploadId: UploadId = randomUUID();
     const job = {
       audioUploadId,
       userId,
       source: "youtube" as const,
       youtubeVideoId,
-      fileName: "YouTube audio",
+      fileName: youtubePlaceholderName(youtubeVideoId),
       mimeType: null,
       sizeBytes: 0,
     };
@@ -135,12 +148,17 @@ export const handleYoutubeUpload = authed.createHandlers(
       url,
     } satisfies QueuedYoutube;
 
-    const transcript = await data.transcripts.findYoutubeTranscript(
+    const reusable = await data.transcripts.findYoutubeTranscript(
       youtubeVideoId,
       { useCaptionsIfAvailable },
     );
-    if (transcript) {
-      await data.transcripts.createReusedYoutubeJob(job, transcript);
+    // Someone has added this video before: the job starts completed, with a
+    // copy of that transcript and its name, and nothing is fetched.
+    if (reusable) {
+      await data.transcripts.createReusedYoutubeJob(
+        { ...job, fileName: reusable.name },
+        reusable.transcript,
+      );
       eventHub.send(userId, "jobUpdated", { audioUploadId });
       return c.json(queued);
     }

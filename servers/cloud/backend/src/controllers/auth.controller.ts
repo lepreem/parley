@@ -1,17 +1,10 @@
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 
-import { getEnv, guestChatEnabled } from "../env";
-import { workos } from "../auth/auth";
-import { readAccessTokenExpiry, verifyAccessToken } from "../auth/accessToken";
-import {
-  GUEST_SESSION_SECONDS,
-  isGuestToken,
-  newGuestUserId,
-  signGuestToken,
-  verifyGuestToken,
-} from "../auth/guestToken";
-import { refreshSession } from "../auth/refreshSession";
+import { getEnv } from "../env";
+import { tierReport } from "@parley/contract/tiers";
+import * as auth from "../auth";
+import * as guest from "../guest";
 import {
   clearAuthCookies,
   clearSignInCookie,
@@ -23,7 +16,7 @@ import {
 } from "../cookies/session";
 import { authed, verifySessionToken } from "../middleware/auth.middleware";
 
-import { data } from "../data";
+import * as data from "../data";
 import { logger } from "@parley/server-kit/runtime/logger";
 
 const log = logger.child({ controller: "auth" });
@@ -33,7 +26,7 @@ const log = logger.child({ controller: "auth" });
  * will be checked against.
  */
 export async function handleLogin(c: Context) {
-  const { url, state, codeVerifier } = await workos.startSignIn();
+  const { url, state, codeVerifier } = await auth.startSignIn();
   setSignInCookie(c, { state, codeVerifier });
   return c.redirect(url);
 }
@@ -52,13 +45,13 @@ export const handleMe = authed.createHandlers(async (c) => {
   return c.json({
     userId: c.var.userId,
     expiresAt: expiresAt(c.var.sessionExpiresAtEpochSeconds),
-    isGuest: c.var.isGuest,
+    ...tierReport(c.var.tier),
   });
 });
 
 /** Whether the landing page can offer to chat without signing in. */
 export function handleGuestStatus(c: Context) {
-  return c.json({ enabled: guestChatEnabled() });
+  return c.json({ enabled: guest.enabled() });
 }
 
 /**
@@ -67,7 +60,7 @@ export function handleGuestStatus(c: Context) {
  * a second click say, gets that one back rather than another guest.
  */
 export async function handleGuestSignIn(c: Context) {
-  if (!guestChatEnabled())
+  if (!guest.enabled())
     return c.json({ message: "Guest chat isn't available" }, 404);
 
   const existing = getCookie(c, COOKIE_KEYS.session);
@@ -77,36 +70,20 @@ export async function handleGuestSignIn(c: Context) {
       return c.json({
         userId: session.userId,
         expiresAt: expiresAt(session.expiresAtEpochSeconds),
-        isGuest: session.isGuest,
+        ...tierReport(session.tier),
       });
     } catch {
       // An expired or foreign token: start a new guest.
     }
   }
 
-  const userId = newGuestUserId();
-  await data.users.ensureUser(userId);
-  const { token, expiresAtEpochSeconds } = await signGuestToken(userId);
-  setGuestCookie(c, token, GUEST_SESSION_SECONDS);
+  const { userId, token, expiresAtEpochSeconds } = await guest.start();
+  setGuestCookie(c, token, guest.SESSION_SECONDS);
   return c.json({
     userId,
     expiresAt: expiresAt(expiresAtEpochSeconds),
-    isGuest: true,
+    ...tierReport("guest"),
   });
-}
-
-/**
- * Whether WorkOS turned a refresh token or a code down, as opposed to failing
- * to answer: it answers a spent, revoked or expired one with a 4xx.
- */
-function isRejectedByWorkos(error: unknown) {
-  const { status } = error as { status?: unknown };
-  return (
-    typeof status === "number" &&
-    status >= 400 &&
-    status < 500 &&
-    status !== 429
-  );
 }
 
 /**
@@ -123,12 +100,14 @@ export async function handleRefresh(c: Context) {
   const refreshToken = getCookie(c, COOKIE_KEYS.refresh);
   if (!refreshToken) return c.json({ message: "Unauthorized" }, 401);
 
-  let tokens: Awaited<ReturnType<typeof refreshSession>>;
+  let tokens: Awaited<ReturnType<typeof auth.refresh>>;
   try {
-    tokens = await refreshSession(refreshToken);
+    tokens = await auth.refresh(refreshToken);
   } catch (error) {
-    if (!isRejectedByWorkos(error)) throw error;
-    log.debug("WorkOS refused a refresh token", { error: String(error) });
+    if (!(error instanceof auth.RefreshRefused)) throw error;
+    log.debug("WorkOS refused a refresh token", {
+      error: String(error.cause),
+    });
     clearAuthCookies(c);
     return c.json({ message: "Unauthorized" }, 401);
   }
@@ -136,7 +115,9 @@ export async function handleRefresh(c: Context) {
   setAuthCookies(c, tokens);
   return c.json({
     userId: tokens.userId,
-    expiresAt: expiresAt(readAccessTokenExpiry(tokens.accessToken)),
+    expiresAt: expiresAt(auth.readExpiry(tokens.accessToken)),
+    // Only WorkOS sessions refresh.
+    ...tierReport("free"),
   });
 }
 
@@ -150,13 +131,13 @@ export async function handleLogout(c: Context) {
   // what names the session to end.
   let sessionId: string;
   try {
-    ({ sessionId } = await verifyAccessToken(token, { allowExpired: true }));
+    ({ sessionId } = await auth.verify(token, { allowExpired: true }));
   } catch {
     return c.json(null, 200);
   }
 
   try {
-    await workos.revokeAuthSession(sessionId);
+    await auth.endSession(sessionId);
   } catch (error) {
     log.error("Failed to revoke WorkOS session", error);
   }
@@ -195,46 +176,18 @@ export async function handleCallback(c: Context) {
   if (c.req.query("state") !== signIn.state)
     return signInFailed(c, "state mismatch");
 
-  let session: Awaited<ReturnType<typeof workos.getAuthSessionFromCode>>;
+  let session: Awaited<ReturnType<typeof auth.finishSignIn>>;
   try {
-    session = await workos.getAuthSessionFromCode(code, signIn.codeVerifier);
+    session = await auth.finishSignIn(code, signIn.codeVerifier);
   } catch (error) {
-    // A code that was spent, expired or started with another verifier.
-    if (!isRejectedByWorkos(error)) throw error;
+    if (!(error instanceof auth.SignInRefused)) throw error;
     return signInFailed(c, "WorkOS refused the code");
   }
   const { userId, accessToken, refreshToken } = session;
 
   await data.users.ensureUser(userId);
-  await adoptSignedInGuest(c, userId);
-  setAuthCookies(c, { accessToken, refreshToken });
+  await guest.moveToAccount(getCookie(c, COOKIE_KEYS.session), userId);
+  setAuthCookies(c, { userId, accessToken, refreshToken });
 
   return c.redirect(getEnv().CLIENT_URL);
-}
-
-/**
- * A guest signing in keeps what they made: the session cookie they arrive
- * with still names the guest, so their chats move to the account. Failing to
- * move them doesn't fail the sign-in, which has already spent WorkOS's code;
- * the guest is left as it was, for the guest sweep.
- */
-async function adoptSignedInGuest(c: Context, userId: string) {
-  const token = getCookie(c, COOKIE_KEYS.session);
-  if (!token || !isGuestToken(token) || !guestChatEnabled()) return;
-
-  let guestUserId: string;
-  try {
-    ({ userId: guestUserId } = await verifyGuestToken(token));
-  } catch {
-    return;
-  }
-
-  try {
-    await data.users.adoptGuest(guestUserId, userId);
-  } catch (error) {
-    log.error("Failed to move a guest's chats to their account", error, {
-      guestUserId,
-      userId,
-    });
-  }
 }

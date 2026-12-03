@@ -67,6 +67,17 @@ export function paragraphsOf(
   return paragraphs;
 }
 
+/**
+ * How long the recording runs, in seconds, as far as its transcript tells:
+ * to the end of the last thing said. Null when there's nothing to go by.
+ */
+export function durationOf(
+  segments: readonly TranscriptSegment[] | null,
+): number | null {
+  if (!segments?.length) return null;
+  return segments.reduce((end, segment) => Math.max(end, segment.end), 0);
+}
+
 /** A time in the recording as people write it: 4:05, or 1:02:03 past an hour. */
 export function formatTimestamp(seconds: number) {
   const total = Math.max(0, Math.floor(seconds));

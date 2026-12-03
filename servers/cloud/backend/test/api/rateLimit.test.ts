@@ -21,22 +21,16 @@ vi.mock("../../src/db", async () => ({
   ...(await import("../helpers/dbTableStubs")).tableStubs,
 }));
 
-vi.mock("../../src/auth/auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../src/auth/auth")>();
+vi.mock("../../src/auth/workos", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/auth/workos")>();
   return {
     ...actual,
-    workos: {
-      ...actual.workos,
-      getAuthSessionFromCode: mockGetAuthSessionFromCode,
-    },
+    finishSignIn: mockGetAuthSessionFromCode,
   };
 });
 
-vi.mock("../../src/ai/ai_chat_client/ai_chat_client", async (importActual) => {
-  const actual =
-    await importActual<
-      typeof import("../../src/ai/ai_chat_client/ai_chat_client")
-    >();
+vi.mock("../../src/ai/chat", async (importActual) => {
+  const actual = await importActual<typeof import("../../src/ai/chat")>();
   return {
     ...actual, // preserves DEFAULT_MODELS, used at upload.schema import time
     getChatModelData: mockgetChatModelData,

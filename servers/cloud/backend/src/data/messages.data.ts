@@ -1,7 +1,10 @@
 import type { MessageSource } from "@parley/contract";
+import type { StoredSource } from "@parley/server-kit/webSources";
+import type { TranscriptLabel } from "@parley/server-kit/transcription/promptBlock";
 import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
 import {
   Attachments,
+  AudioTranscriptionJobs,
   ChatMessageAttachmentLinks,
   ChatMessages,
   Conversations,
@@ -9,14 +12,29 @@ import {
   db,
   type Executor,
 } from "../db";
-import { images } from "./images.data";
-import { conversations } from "./conversations.data";
-import { messageAttachmentLinks } from "./messageAttachmentLinks.data";
-import { attachments } from "./attachments.data";
+import * as images from "./images.data";
+import * as conversations from "./conversations.data";
+import * as messageAttachmentLinks from "./messageAttachmentLinks.data";
+import * as attachments from "./attachments.data";
+import * as asyncToolCalls from "./asyncToolCalls.data";
+
+/**
+ * A reply's sources without the text of the pages it read, which can run to
+ * hundreds of thousands of characters and is only ever for the model.
+ */
+const sourcesWithoutPageText = sql<MessageSource[]>`coalesce(
+  (
+    select jsonb_agg(source - 'content' order by position)
+    from jsonb_array_elements(${ChatMessages.sources})
+      with ordinality as page(source, position)
+  ),
+  '[]'::jsonb
+)`;
 
 /**
  * The columns a message is exposed through — every read feeding `toMessageJson`
- * projects exactly these, so `userId` and `updatedAt` never leave the table.
+ * projects exactly these, so `userId` and `updatedAt` never leave the table,
+ * and nor does the text of the pages a reply read.
  */
 const messageColumns = {
   id: ChatMessages.id,
@@ -24,7 +42,8 @@ const messageColumns = {
   content: ChatMessages.content,
   chosenModelId: ChatMessages.chosenModelId,
   stopped: ChatMessages.stopped,
-  sources: ChatMessages.sources,
+  toolResultOf: ChatMessages.toolResultOf,
+  sources: sourcesWithoutPageText.as("sources"),
   conversationId: ChatMessages.conversationId,
   createdAt: ChatMessages.createdAt,
 };
@@ -59,11 +78,11 @@ const messageIsBefore = (cursor: MessageCursor) => messageIsOn(lt, cursor);
 
 export type MessageRow = Pick<
   typeof ChatMessages.$inferSelect,
-  keyof typeof messageColumns
->;
+  Exclude<keyof typeof messageColumns, "sources">
+> & { sources: MessageSource[] };
 
 /** Full history for a conversation, oldest first. */
-async function findConversationMessages(conversationId: string) {
+export async function findConversationMessages(conversationId: string) {
   return db
     .select(messageColumns)
     .from(ChatMessages)
@@ -76,7 +95,21 @@ async function findConversationMessages(conversationId: string) {
 }
 
 /** A transcript attached to a past turn, by the audio it was made from. */
-export type HistoryTranscript = { audioUploadId: string; content: string };
+export type HistoryTranscript = {
+  audioUploadId: string;
+  content: string;
+  label: TranscriptLabel;
+};
+
+/** A page the model read for a past reply, with the text it read. */
+export type HistoryPage = { url: string; title: string; content: string };
+
+/**
+ * How far back, in messages, the history read brings the pages replies read.
+ * The prompt only has room for a few pages, after the turns themselves, and a
+ * page can be tens of thousands of characters, so older ones aren't read.
+ */
+const PAGE_HISTORY_MESSAGES = 6;
 
 /**
  * A past turn that may go back into the prompt, with what it was sent with:
@@ -89,6 +122,8 @@ export type HistoryCandidate = {
   content: string;
   createdAt: Date;
   transcripts: HistoryTranscript[];
+  /** For a recent reply: the pages it read, in the order it read them. */
+  pages: HistoryPage[];
   images: {
     imageUploadId: string;
     signedUrl: string | null;
@@ -119,6 +154,11 @@ type HistoryRow = {
   transcriptAudioUploadId: string | null;
   /** Null when the caller knows it. */
   transcriptContent: string | null;
+  fileName: string | null;
+  transcriptSource: TranscriptLabel["source"] | null;
+  youtubeVideoId: string | null;
+  /** Null for a user message, an older reply, or a reply that read none. */
+  pages: HistoryPage[] | null;
 };
 
 /** A Postgres array literal, sent as one parameter whatever its length. */
@@ -149,7 +189,7 @@ function knownOrThrow(
  * content crosses the wire once however many attachments it has. Sending the
  * text is most of what this read costs.
  */
-async function findContextHistory(input: {
+export async function findContextHistory(input: {
   userId: string;
   conversationId: string;
   maximumMessageCount: number;
@@ -188,6 +228,21 @@ async function findContextHistory(input: {
           when ${ChatMessages.id} = any(${knownMessageIds}::uuid[]) then null
           else ${ChatMessages.content}
         end as content,
+        case
+          when ${ChatMessages.role} = 'assistant'
+            and row_number() over (
+              order by
+                ${ChatMessages.createdAt} desc,
+                ${ChatMessages.role} desc,
+                ${ChatMessages.id} desc
+            ) <= ${PAGE_HISTORY_MESSAGES}
+          then (
+            select jsonb_agg(source order by position)
+            from jsonb_array_elements(${ChatMessages.sources})
+              with ordinality as page(source, position)
+            where source->>'content' is not null
+          )
+        end as pages,
         ${ChatMessages.createdAt} as created_at
       from ${ChatMessages}
       where ${ChatMessages.conversationId} = ${input.conversationId}
@@ -221,6 +276,7 @@ async function findContextHistory(input: {
           order by ${ChatMessageAttachmentLinks.position}
         ) = 1 then recent_messages.content
       end as content,
+      recent_messages.pages as pages,
       recent_messages.created_at as "createdAt",
       ${ChatMessageAttachmentLinks.attachmentId} as "attachmentId",
       ${Attachments.kind} as "attachmentKind",
@@ -230,7 +286,10 @@ async function findContextHistory(input: {
       case
         when ${TranscriptContents.audioUploadId} = any(${knownAudioUploadIds}::text[]) then null
         else ${TranscriptContents.content}
-      end as "transcriptContent"
+      end as "transcriptContent",
+      ${Attachments.fileName} as "fileName",
+      ${AudioTranscriptionJobs.source} as "transcriptSource",
+      ${AudioTranscriptionJobs.youtubeVideoId} as "youtubeVideoId"
     from recent_messages
     left join ${ChatMessageAttachmentLinks}
       on ${ChatMessageAttachmentLinks.messageId} = recent_messages.message_id
@@ -240,6 +299,8 @@ async function findContextHistory(input: {
     left join ${TranscriptContents}
       on ${TranscriptContents.audioUploadId} = ${Attachments.attachmentId}
       and ${Attachments.kind} = 'audio'
+    left join ${AudioTranscriptionJobs}
+      on ${AudioTranscriptionJobs.audioUploadId} = ${TranscriptContents.audioUploadId}
     order by
       recent_messages.created_at desc,
       recent_messages.role desc,
@@ -263,6 +324,7 @@ async function findContextHistory(input: {
         content: "",
         createdAt: new Date(row.createdAt),
         transcripts: [],
+        pages: row.pages ?? [],
         images: [],
       };
       history.push(message);
@@ -275,6 +337,11 @@ async function findContextHistory(input: {
     ) {
       message.transcripts.push({
         audioUploadId: row.transcriptAudioUploadId,
+        label: {
+          name: row.fileName ?? "",
+          source: row.transcriptSource ?? "audio",
+          youtubeVideoId: row.youtubeVideoId,
+        },
         content:
           row.transcriptContent ??
           knownOrThrow(
@@ -309,10 +376,10 @@ async function createMessage(
     role: "user" | "assistant";
     content: string;
     conversationId: string;
-    userId: string;
     chosenModelId?: string;
     stopped?: boolean;
-    sources?: MessageSource[];
+    sources?: StoredSource[];
+    toolResultOf?: string;
   },
   executor: Executor = db,
 ) {
@@ -337,7 +404,7 @@ async function createMessage(
  * from the question that's harmless, as it sorts first of the two; counting
  * from the reply would take the reply's own question with it.
  */
-async function deleteOwnedMessage(
+export async function deleteOwnedMessage(
   userId: string,
   conversationId: string,
   messageId: string,
@@ -376,7 +443,6 @@ async function deleteOwnedMessage(
         and(
           eq(ChatMessages.id, messageId),
           eq(ChatMessages.conversationId, conversationId),
-          eq(ChatMessages.userId, userId),
         ),
       )
       .limit(1);
@@ -390,7 +456,6 @@ async function deleteOwnedMessage(
       .where(
         and(
           eq(ChatMessages.conversationId, conversationId),
-          eq(ChatMessages.userId, userId),
           messageIsBefore(targetMessage),
         ),
       )
@@ -403,7 +468,6 @@ async function deleteOwnedMessage(
 
     const deleteFilter = and(
       eq(ChatMessages.conversationId, conversationId),
-      eq(ChatMessages.userId, userId),
       or(eq(ChatMessages.id, targetMessage.id), messageIsAfter(targetMessage)),
     );
     const imageRows = await tx
@@ -468,7 +532,7 @@ async function deleteOwnedMessage(
  * until the lease runs out, and the claim check refuses the write if this
  * turn's lease was lost to another.
  */
-async function persistAndUnclaimChatTurn(turn: {
+export async function persistAndUnclaimChatTurn(turn: {
   userId: string;
   conversationId: string;
   content: string;
@@ -477,10 +541,17 @@ async function persistAndUnclaimChatTurn(turn: {
   assistantContent: string;
   /** The reply was stopped partway, so `assistantContent` is what came. */
   stopped?: boolean;
-  sources?: MessageSource[];
+  sources?: StoredSource[];
   conversationTitle?: string;
   contextWindowMessageCount: number;
   claimToken: string;
+  /**
+   * The user message is a background tool's result rather than the user's:
+   * that tool's name, and the call it answers, which is marked resumed.
+   */
+  toolResult?: { toolName: string; asyncToolCallId: string };
+  /** The background tool calls the reply made, saved pending with it. */
+  asyncCalls?: readonly asyncToolCalls.NewAsyncToolCall[];
 }) {
   return db.transaction(async (tx) => {
     const userMessage = await createMessage(
@@ -488,7 +559,7 @@ async function persistAndUnclaimChatTurn(turn: {
         role: "user",
         content: turn.content,
         conversationId: turn.conversationId,
-        userId: turn.userId,
+        ...(turn.toolResult ? { toolResultOf: turn.toolResult.toolName } : {}),
       },
       tx,
     );
@@ -501,7 +572,6 @@ async function persistAndUnclaimChatTurn(turn: {
           stopped: turn.stopped ?? false,
           sources: turn.sources ?? [],
           conversationId: turn.conversationId,
-          userId: turn.userId,
         },
         tx,
       ),
@@ -523,6 +593,14 @@ async function persistAndUnclaimChatTurn(turn: {
     if (!completed) throw new Error("Conversation turn claim was lost");
 
     await attachments.unclaimAttachments(turn.claimToken, tx);
+    await asyncToolCalls.createCalls(
+      turn.asyncCalls ?? [],
+      assistantMessage.id,
+      tx,
+    );
+    if (turn.toolResult) {
+      await asyncToolCalls.markResumed(turn.toolResult.asyncToolCallId, tx);
+    }
 
     return {
       userMessageId: userMessage.id,
@@ -530,10 +608,3 @@ async function persistAndUnclaimChatTurn(turn: {
     };
   });
 }
-
-export const messages = {
-  findConversationMessages,
-  findContextHistory,
-  deleteOwnedMessage,
-  persistAndUnclaimChatTurn,
-};
