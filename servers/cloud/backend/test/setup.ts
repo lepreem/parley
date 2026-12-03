@@ -6,6 +6,7 @@ process.env.DATABASE_URL =
 process.env.MQ_URL = "amqp://localhost";
 process.env.SUPABASE_URL = "https://example.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
+process.env.STORAGE_BUCKET_SUFFIX = "";
 process.env.OPENROUTER_API_KEY = "test-key";
 process.env.DEEPGRAM_API_KEY = "test-key";
 process.env.SUPADATA_API_KEY = "test-key";

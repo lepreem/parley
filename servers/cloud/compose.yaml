@@ -10,8 +10,9 @@
 # secrets off disk. Each service lists exactly what it needs, which is also the list to
 # paste into whichever host you deploy to.
 #
-# Postgres and object storage are managed services (Supabase) and are not
-# started here. RabbitMQ is: the services reach it over the compose
+# Postgres and object storage are managed services (Supabase) in production, so
+# neither is started here; compose.dev.yaml adds development's own Postgres.
+# RabbitMQ is: the services reach it over the compose
 # network, so Doppler's MQ_URL, which points outside, is replaced below.
 
 name: parley
