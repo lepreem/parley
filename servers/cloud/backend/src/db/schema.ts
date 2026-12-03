@@ -270,6 +270,9 @@ export const ChatMessages = pgTable(
     // The web pages an assistant message found or read, with the text of the
     // ones it read for the turns after it, and the ones it couldn't open.
     sources: jsonb("sources").$type<StoredSource[]>().default([]).notNull(),
+    // What the model thought aloud before an assistant message, shown with it.
+    // Never sent back to the model.
+    reasoning: text("reasoning").default("").notNull(),
     // A user-role message Parley wrote rather than the user: the result of a
     // background tool call (AsyncToolCalls), named by the tool. Null for
     // everything the user wrote and every assistant message.

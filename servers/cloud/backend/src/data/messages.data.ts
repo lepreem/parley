@@ -44,6 +44,7 @@ const messageColumns = {
   stopped: ChatMessages.stopped,
   toolResultOf: ChatMessages.toolResultOf,
   sources: sourcesWithoutPageText.as("sources"),
+  reasoning: ChatMessages.reasoning,
   conversationId: ChatMessages.conversationId,
   createdAt: ChatMessages.createdAt,
 };
@@ -379,6 +380,7 @@ async function createMessage(
     chosenModelId?: string;
     stopped?: boolean;
     sources?: StoredSource[];
+    reasoning?: string;
     toolResultOf?: string;
   },
   executor: Executor = db,
@@ -542,6 +544,8 @@ export async function persistAndUnclaimChatTurn(turn: {
   /** The reply was stopped partway, so `assistantContent` is what came. */
   stopped?: boolean;
   sources?: StoredSource[];
+  /** What the model thought aloud before replying. */
+  reasoning?: string;
   conversationTitle?: string;
   contextWindowMessageCount: number;
   claimToken: string;
@@ -571,6 +575,7 @@ export async function persistAndUnclaimChatTurn(turn: {
           chosenModelId: turn.chosenModelId,
           stopped: turn.stopped ?? false,
           sources: turn.sources ?? [],
+          reasoning: turn.reasoning ?? "",
           conversationId: turn.conversationId,
         },
         tx,

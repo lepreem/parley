@@ -103,6 +103,7 @@ function toStoredTurns(
     content: string;
     stopped: boolean;
     sources: MessageSource[];
+    reasoning: string;
   },
 ): ChatMessage[] {
   const createdAt = new Date().toISOString();
@@ -337,7 +338,15 @@ export function useChatSend() {
           return { ...current, [target]: { ...turn, assistantContent } };
         }),
       );
-      // Shown from the moment the model goes to the web until its next words.
+      const thoughts = createDeltaBuffer((reasoning) =>
+        setPendingTurns((current) => {
+          const turn = current[target];
+          if (!turn) return current;
+          return { ...current, [target]: { ...turn, reasoning } };
+        }),
+      );
+      // Shown from the moment the model goes to the web until its next words
+      // or thoughts.
       let activityShown = false;
       const showActivity = (activity: ReplyActivity | undefined) => {
         activityShown = activity !== undefined;
@@ -378,6 +387,10 @@ export function useChatSend() {
               deltas.push(delta);
             },
             onActivity: showActivity,
+            onReasoning: (delta) => {
+              if (activityShown) showActivity(undefined);
+              thoughts.push(delta);
+            },
             onDone: (lastMessageId, stopped, sources, stats) => {
               stored = { id: lastMessageId, stopped, sources, stats };
             },
@@ -398,6 +411,7 @@ export function useChatSend() {
         );
       } finally {
         deltas.stop();
+        thoughts.stop();
         setStoppingKeys((current) => without(current, target));
       }
       if (cancelled) throw new TurnCancelled();
@@ -409,6 +423,7 @@ export function useChatSend() {
       const assistant = {
         id: stored?.id ?? `local:${localId()}`,
         content: deltas.text,
+        reasoning: thoughts.text,
         stopped: stored?.stopped ?? false,
         sources: stored?.sources ?? [],
       };

@@ -206,6 +206,7 @@ const assistantRow = {
   content: "Hello world",
   chosenModelId: modelId,
   stopped: false,
+  reasoning: "**Greeting**\n\nThey said hi, so I'll say hello.",
   conversationId,
   createdAt,
 };
@@ -1358,6 +1359,40 @@ describe("POST /conversations/:conversationId/messages", () => {
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     expect(res.headers.get("Content-Encoding")).toBeNull();
     expect(await res.text()).toContain("event: delta");
+  });
+
+  it("streams the model's thinking ahead of its reply, and saves it with the reply", async () => {
+    mockChatAI.mockImplementation(
+      async (
+        _model: string,
+        _turns: unknown,
+        opts: {
+          onDelta: (d: string) => Promise<void>;
+          onReasoning: (d: string) => void;
+        },
+      ) => {
+        opts.onReasoning("Considering");
+        opts.onReasoning(" it");
+        await opts.onDelta("Hello");
+        return "Hello";
+      },
+    );
+
+    const res = await postMessage({
+      messageContent: "Hi there",
+      chosenModelId: modelId,
+    });
+
+    const body = await res.text();
+    expect(mockPersistAndUnclaimChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ reasoning: "Considering it" }),
+    );
+    expect(body).toContain(
+      `event: reasoning\ndata: ${JSON.stringify({ delta: "Considering" })}`,
+    );
+    expect(body.indexOf("event: reasoning")).toBeLessThan(
+      body.indexOf("event: delta"),
+    );
   });
 
   it("streams deltas then the persisted conversation head", async () => {

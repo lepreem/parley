@@ -118,6 +118,12 @@ export type ChatMessage = {
    * tried to open and couldn't; empty when it didn't use the web.
    */
   sources: MessageSource[];
+  /**
+   * What the model thought before it answered, as it showed it: its own
+   * reasoning, or a summary of it. Empty when it didn't think aloud; left out
+   * by a server that doesn't keep it.
+   */
+  reasoning?: string;
 };
 
 export type MessageSource = {
@@ -235,9 +241,15 @@ export type ReplyStreamEvents = {
   toolCall: { name: string };
   /**
    * The model has started a search or opened a page. It lasts until the next
-   * `delta`. A server that can't tell never sends it.
+   * `delta` or `reasoning`. A server that can't tell never sends it.
    */
   activity: { activity: ReplyActivity };
+  /**
+   * A piece of what the model is thinking: its own reasoning, or a summary of
+   * it. Shown while the answer hasn't started, then kept with the message. A
+   * server or model that doesn't think aloud never sends it.
+   */
+  reasoning: { delta: string };
   /**
    * The turn is saved. `stopped` when it was stopped partway. `stats` is how
    * the turn went, for anyone curious; a server that doesn't time its turns

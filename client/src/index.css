@@ -183,6 +183,48 @@
   animation-delay: 0.3s;
 }
 
+.typing-small {
+  font-size: 0.75em;
+  padding-block: 0;
+}
+
+/*
+ * A model's thinking while it hasn't started its answer: small and quiet,
+ * held to a few lines with the newest at the bottom, the older ones pushed
+ * out of the top.
+ */
+.thinking {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 8rem;
+  overflow: hidden;
+  margin-top: 0.5rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--line);
+  color: var(--text-faint);
+}
+
+.thinking .md {
+  font-size: 0.8125rem;
+}
+
+/* The same thinking once the answer has started, opened in full. */
+.thought {
+  margin-top: 0.25rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--line);
+  color: var(--text-faint);
+}
+
+.thought .md {
+  font-size: 0.8125rem;
+}
+
+.thinking-faded {
+  mask-image: linear-gradient(to bottom, transparent, black 2.5rem);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .typing > span {
     animation: none;

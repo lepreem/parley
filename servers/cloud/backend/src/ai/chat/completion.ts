@@ -248,10 +248,33 @@ function replayOf(item: OutputItems): InputsUnion1 | undefined {
   }
 }
 
+/**
+ * Passes on a reply's thinking, with a break between its parts. It comes in
+ * parts (a summary's sections, or one block per step of a long think, and
+ * more in each round), each streamed without a break before the next.
+ */
+function thinkingInParts(onReasoning: ChatOptions["onReasoning"]) {
+  let started = false;
+  let partEnded = false;
+  return {
+    async delta(delta: string) {
+      if (!delta || !onReasoning) return;
+      const breakBefore = started && partEnded;
+      started = true;
+      partEnded = false;
+      await onReasoning(breakBefore ? `\n\n${delta}` : delta);
+    },
+    partDone() {
+      partEnded = true;
+    },
+  };
+}
+
 async function callModelOnce(
   sender: OpenRouter,
   responsesRequest: ResponsesRequest,
   onDelta: (delta: string) => void | Promise<void>,
+  thinking: ReturnType<typeof thinkingInParts>,
   opts: Pick<
     ChatOptions,
     "onUsage" | "onSource" | "onUnreadPage" | "onActivity"
@@ -290,6 +313,16 @@ async function callModelOnce(
           round.text += event.delta;
           await onDelta(event.delta);
         }
+        break;
+      // Not progress: a model can go quiet between parts of its thinking for
+      // longer than the between-chunk limit, as it can before its first token.
+      case "response.reasoning_text.delta":
+      case "response.reasoning_summary_text.delta":
+        await thinking.delta(event.delta);
+        break;
+      case "response.reasoning_text.done":
+      case "response.reasoning_summary_text.done":
+        thinking.partDone();
         break;
       case "response.output_item.added": {
         // Says only that it started: which page, and whether it opened, come
@@ -344,12 +377,13 @@ async function callModelUntilAnswered(
   tools: FunctionTools | undefined,
   opts: Pick<
     ChatOptions,
-    "onUsage" | "onSource" | "onUnreadPage" | "onActivity"
+    "onUsage" | "onSource" | "onUnreadPage" | "onActivity" | "onReasoning"
   >,
   ctx: { abortSignal: AbortSignal; markProgress: () => void },
 ): Promise<string> {
   let input = responsesRequest.input;
   let full = "";
+  const thinking = thinkingInParts(opts.onReasoning);
 
   // No cap on rounds: the person decides what a reply may spend, not the
   // app (see TODO.md's note on limits). Stop or the reply's time limit ends
@@ -371,9 +405,11 @@ async function callModelUntilAnswered(
         full += delta;
         await onDelta(delta);
       },
+      thinking,
       opts,
       ctx,
     );
+    thinking.partDone();
 
     if (round.calls.length === 0 || !tools) {
       if (round.reachedCeiling && !full) throw new NoRoomToReply();
@@ -408,6 +444,11 @@ export type ChatOptions = {
    */
   instructions?: string | undefined;
   onDelta?: ((delta: string) => void | Promise<void>) | undefined;
+  /**
+   * Each piece of the model's thinking as it streams, ahead of the reply:
+   * its reasoning, or OpenAI's summary of it. Only a streamed call gets it.
+   */
+  onReasoning?: ((delta: string) => void | Promise<void>) | undefined;
   /**
    * What a streamed call spent, as the provider reports it. The report comes
    * after the last of the reply, so a call stopped early never gets one.
@@ -486,7 +527,15 @@ export async function complete(
     ),
     maxOutputTokens: opts.maxOutputTokens,
     reasoning: opts.reasoningEffort
-      ? { effort: opts.reasoningEffort }
+      ? {
+          effort: opts.reasoningEffort,
+          // OpenAI's models stream a summary of their hidden reasoning when
+          // no effort is set, but not when one is unless it's asked for.
+          // Asking changes how they think in nothing else.
+          ...(opts.onReasoning && opts.reasoningEffort !== "none"
+            ? { summary: "auto" as const }
+            : {}),
+        }
       : undefined,
     // `sort: "latency"` routes to the lowest time-to-first-token endpoint (no
     // load balancing); paired with the sticky sessionId, turns stay on one fast,

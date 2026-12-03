@@ -377,6 +377,103 @@ describe("chatAI", () => {
     expect(onUsage).toHaveBeenCalledWith(usage);
   });
 
+  it("passes on the model's thinking, a break between its parts, apart from the reply", async () => {
+    mockResponsesSend.mockResolvedValueOnce(
+      (async function* () {
+        yield {
+          type: "response.reasoning_summary_text.delta",
+          delta: "**Plan**",
+        };
+        yield {
+          type: "response.reasoning_summary_text.delta",
+          delta: " first",
+        };
+        yield { type: "response.reasoning_summary_text.done", text: "" };
+        yield { type: "response.reasoning_text.delta", delta: "then this" };
+        yield { type: "response.reasoning_text.delta", delta: "" };
+        yield textDelta("answer");
+      })(),
+    );
+    const onReasoning = vi.fn();
+    const onDelta = vi.fn();
+
+    const reply = await chat.complete(
+      MODEL_ID,
+      [{ role: "user", content: "yo" }],
+      { onDelta, onReasoning, tier: "free" },
+    );
+
+    expect(reply).toBe("answer");
+    expect(onReasoning.mock.calls).toEqual([
+      ["**Plan**"],
+      [" first"],
+      ["\n\nthen this"],
+    ]);
+    expect(onDelta.mock.calls).toEqual([["answer"]]);
+  });
+
+  it("breaks between the thinking of one round and the next", async () => {
+    mockResponsesSend
+      .mockResolvedValueOnce(
+        (async function* () {
+          yield { type: "response.reasoning_text.delta", delta: "Rename it." };
+          yield {
+            type: "response.output_item.done",
+            item: {
+              type: "function_call",
+              id: "item-1",
+              callId: "call-1",
+              name: "rename",
+              arguments: "{}",
+            },
+          };
+        })(),
+      )
+      .mockResolvedValueOnce(
+        (async function* () {
+          yield { type: "response.reasoning_text.delta", delta: "Done." };
+          yield textDelta("Renamed.");
+        })(),
+      );
+    const onReasoning = vi.fn();
+
+    await chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
+      onDelta: () => {},
+      onReasoning,
+      tools: {
+        definitions: [],
+        instructions: "",
+        run: async () => "ok",
+      },
+      tier: "free",
+    });
+
+    expect(onReasoning.mock.calls).toEqual([["Rename it."], ["\n\nDone."]]);
+  });
+
+  it("asks for a summary of the thinking when an effort is set, but not for none", async () => {
+    const summaryOf = async (reasoningEffort: "high" | "none") => {
+      mockResponsesSend.mockResolvedValueOnce(
+        (async function* () {
+          yield textDelta("hi");
+        })(),
+      );
+      await chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
+        onDelta: () => {},
+        onReasoning: () => {},
+        reasoningEffort,
+        tier: "free",
+      });
+      return mockResponsesSend.mock.lastCall?.[0].responsesRequest.reasoning;
+    };
+
+    expect(await summaryOf("high")).toEqual({
+      effort: "high",
+      summary: "auto",
+    });
+    expect(await summaryOf("none")).toEqual({ effort: "none" });
+  });
+
   it("names the pages behind a reply, and the ones it couldn't read", async () => {
     mockResponsesSend.mockResolvedValueOnce(
       (async function* () {
@@ -846,6 +943,27 @@ describe("chatAI timeouts", () => {
     );
 
     await expect(streamChat()).resolves.toBe("cut off");
+  });
+
+  it("doesn't count thinking as progress towards the between-chunk limit", async () => {
+    mockResponsesSend.mockImplementationOnce(
+      async (_request: unknown, { signal }: SendOptions) =>
+        (async function* () {
+          yield { type: "response.reasoning_text.delta", delta: "hmm" };
+          await abortableWait(signal, 2 * BETWEEN_CHUNKS_TIMEOUT_MS);
+          yield textDelta("answer");
+        })(),
+    );
+    const outcome = track(
+      chat.complete(MODEL_ID, [{ role: "user", content: "yo" }], {
+        tier: "free",
+        onDelta: () => {},
+        onReasoning: () => {},
+      }),
+    );
+
+    await vi.advanceTimersByTimeAsync(2 * BETWEEN_CHUNKS_TIMEOUT_MS);
+    expect(outcome.value).toBe("answer");
   });
 
   it("keeps waiting for the first token after an empty chunk", async () => {

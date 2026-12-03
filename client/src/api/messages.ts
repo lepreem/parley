@@ -71,6 +71,8 @@ type StreamCallbacks = {
   onDelta: (delta: string) => void;
   /** The model has started a search or opened a page. */
   onActivity: (activity: ReplyActivity) => void;
+  /** A piece of the model's thinking, ahead of its answer. */
+  onReasoning: (delta: string) => void;
   /** `stats` when the server sent them, for the reply's stats panel. */
   onDone: (
     lastMessageId: string,
@@ -107,6 +109,8 @@ function dispatchReplyEvent(
     (data.activity === "searching" || data.activity === "reading")
   ) {
     callbacks.onActivity(data.activity);
+  } else if (eventName === "reasoning" && typeof data.delta === "string") {
+    callbacks.onReasoning(data.delta);
   } else if (eventName === "done" && typeof data.lastMessageId === "string") {
     callbacks.onDone(
       data.lastMessageId,

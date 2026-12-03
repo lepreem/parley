@@ -25,6 +25,7 @@ function toMessageJson(
     stopped: row.stopped,
     ...(row.toolResultOf === null ? {} : { toolResultOf: row.toolResultOf }),
     sources: row.sources,
+    reasoning: row.reasoning,
     conversationId: row.conversationId,
     createdAt: row.createdAt.toISOString(),
     attachments: images,

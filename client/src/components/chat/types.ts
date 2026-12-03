@@ -19,6 +19,8 @@ export type PendingTurn = {
   assistantContent: string;
   /** What the reply is doing on the web, until its next words come. */
   activity?: ReplyActivity;
+  /** What the model has thought aloud so far, ahead of its answer. */
+  reasoning?: string;
   /**
    * The turn didn't take and the chat is being reloaded. Nothing stands in
    * for it, and the turns an edit replaced stay hidden until the reload shows

@@ -7,7 +7,8 @@
  * client as it comes, and is what gets saved at the end.
  *
  * The events: `delta` ({ delta }) per model chunk, `activity` ({ activity })
- * when it starts a search or opens a page, and `toolCall` ({ name }) as the
+ * when it starts a search or opens a page, `reasoning` ({ delta }) per piece
+ * of its thinking, and `toolCall` ({ name }) as the
  * model starts each call to one of Parley's own routes; then `done`
  * ({ lastMessageId, stopped, sources, stats }) once the turn is stored,
  * `cancelled` if it was stopped before any reply came, or `error`
@@ -116,6 +117,8 @@ type Draft = {
    * stop button ends the model call with.
    */
   entry: ReplyInProgressEntry;
+  /** What the model has thought aloud. Never sent back to it. */
+  reasoning: string;
   /** The pages the model found or read. */
   sources: StoredSource[];
   /** The tools it left working in the background. */
@@ -124,6 +127,7 @@ type Draft = {
   stopped: boolean;
 
   write(delta: string): void;
+  think(delta: string): void;
   activity(activity: ReplyActivity): void;
   /** One of Parley's own routes, as the model starts calling it. */
   toolCall(name: string): void;
@@ -186,6 +190,7 @@ export function openReply(input: TurnInput, metrics: TurnMetrics): Reply {
 
   const draft: Draft = {
     entry,
+    reasoning: "",
     sources: [],
     asyncCalls: [],
     stopped: false,
@@ -201,6 +206,10 @@ export function openReply(input: TurnInput, metrics: TurnMetrics): Reply {
         });
       }
       events.push("delta", { delta });
+    },
+    think(delta) {
+      draft.reasoning += delta;
+      events.push("reasoning", { delta });
     },
     activity: (activity) => events.push("activity", { activity }),
     toolCall: (name) => events.push("toolCall", { name }),
@@ -318,6 +327,7 @@ async function askModel(
           }
         : {}),
       onDelta: async (delta) => draft.write(delta),
+      onReasoning: draft.think,
       onUsage: (usage) =>
         log.info("Chat turn usage", {
           conversationId: input.conversationId,
@@ -394,6 +404,7 @@ async function saveTurn(
       assistantContent: content,
       stopped: draft.stopped,
       sources: draft.sources,
+      reasoning: draft.reasoning,
       conversationTitle: title,
       contextWindowMessageCount: countMessagesInContextWindow([
         content.length,
