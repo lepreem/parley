@@ -18,15 +18,17 @@ const { mockClaude, mockCodex } = vi.hoisted(() => {
   };
 });
 
-vi.mock("../../core/ai/claudeCode.adapter", () => ({ claudeCode: mockClaude }));
-vi.mock("../../core/ai/codex.adapter", () => ({ codex: mockCodex }));
+vi.mock("../../src/ai/chat/claudeCode.adapter", () => ({
+  claudeCode: mockClaude,
+}));
+vi.mock("../../src/ai/chat/codex.adapter", () => ({ codex: mockCodex }));
 
 import {
   chatAI,
   connectChat,
   generateTitle,
   tidyDictation,
-} from "../../core/ai/ai_chat_client";
+} from "../../src/ai/chat/ai_chat_client";
 
 const model = (id: string) => ({ id }) as ChatModel;
 const CLAUDE = {

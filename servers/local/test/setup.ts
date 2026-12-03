@@ -9,6 +9,6 @@ process.env.CLIENT_DIR = "/nonexistent/client";
 
 // createApp() runs a fail-fast preflight that runs Claude Code, Whisper,
 // ffmpeg and yt-dlp. Tests don't need them, so stub the preflight to a no-op.
-vi.mock("../api/startup", () => ({
+vi.mock("../src/startup", () => ({
   verifyApiServices: vi.fn(async () => {}),
 }));

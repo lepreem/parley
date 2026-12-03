@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { PermissionRequest } from "../../core/ai/ai_chat_client";
+import type { PermissionRequest } from "../../src/ai/chat/ai_chat_client";
 
 const { mockSend } = vi.hoisted(() => ({ mockSend: vi.fn() }));
 
-vi.mock("../../api/src/sse/hub", () => ({
+vi.mock("../../src/sse/hub", () => ({
   EVERYONE: "everyone",
   eventHub: { send: mockSend },
 }));
 
-import { toolApprovals } from "../../api/src/memory/toolApprovals";
+import { toolApprovals } from "../../src/memory/toolApprovals";
 
 const CONVERSATION = "conversation-1";
 const OTHER_CONVERSATION = "conversation-2";

@@ -23,7 +23,7 @@ const external = Object.keys(dependencies)
   .flatMap((name) => [name, `${name}/*`]);
 
 const ENTRYPOINTS = {
-  api: "api/index.ts",
+  api: "src/index.ts",
 } as const;
 
 const results = await Promise.all(

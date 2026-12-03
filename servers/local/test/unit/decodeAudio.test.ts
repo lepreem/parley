@@ -7,7 +7,7 @@ import {
   checkedFfmpeg,
   decodeAudio,
   pingFfmpeg,
-} from "../../core/ai/decodeAudio";
+} from "../../src/ai/transcription/decodeAudio";
 
 // The real ffmpeg, the one ffmpeg-static installed for this platform.
 const SAMPLE = fileURLToPath(

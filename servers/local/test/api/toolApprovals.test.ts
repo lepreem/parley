@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
-import { createApp } from "../../api/app";
-import * as memory from "../../api/src/memory";
+import { createApp } from "../../src/app";
+import * as memory from "../../src/memory";
 
 const CONVERSATION = randomUUID();
 const app = await createApp();

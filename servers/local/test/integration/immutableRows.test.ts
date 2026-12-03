@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
@@ -13,10 +13,10 @@ import {
   Conversations,
   db,
   TranscriptContents,
-} from "../../core/db";
+} from "../../src/db";
 import { deleteAllRows } from "../helpers/inMemoryDb";
-import * as jobs from "../../core/data/jobs.data";
-import * as transcripts from "../../core/data/transcripts.data";
+import * as jobs from "../../src/data/jobs.data";
+import * as transcripts from "../../src/data/transcripts.data";
 
 const conversationId = randomUUID();
 

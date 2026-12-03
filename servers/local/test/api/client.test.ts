@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../core/db", async () =>
+vi.mock("../../src/db", async () =>
   (await import("../helpers/inMemoryDb")).inMemoryDbModule(),
 );
 
-import { createApp } from "../../api/app";
+import { createApp } from "../../src/app";
 
 /** A built client of two files, for this file's app to serve. */
 beforeAll(async () => {

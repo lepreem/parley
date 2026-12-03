@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   publish: vi.fn(),
 }));
 
-vi.mock("../../core/data", () => ({
+vi.mock("../../src/data", () => ({
   jobs: {
     claimAudioJob: mocks.claimAudioJob,
     unclaimAndResetAudioJob: mocks.unclaimAndResetAudioJob,
@@ -22,25 +22,25 @@ vi.mock("../../core/data", () => ({
   transcripts: { saveCompletedTranscript: mocks.saveCompletedTranscript },
 }));
 
-vi.mock("../../core/ai/ai_transcribe_client", () => ({
+vi.mock("../../src/ai/transcription/ai_transcribe_client", () => ({
   transcribeAI: mocks.transcribeAI,
 }));
 
-vi.mock("../../core/files", () => ({
+vi.mock("../../src/files", () => ({
   pathOf: mocks.filePath,
 }));
 
-vi.mock("../../core/message-queue/messageQueue", async (importActual) => ({
+vi.mock("../../src/message-queue/messageQueue", async (importActual) => ({
   ...(await importActual<
-    typeof import("../../core/message-queue/messageQueue")
+    typeof import("../../src/message-queue/messageQueue")
   >()),
   queues: { TRANSCRIBE_DONE: "transcribe_done" },
   publish: mocks.publish,
 }));
 
-import { handleTranscribeJob } from "../../api/src/transcribeJob";
+import { handleTranscribeJob } from "../../src/transcription/transcribeJob";
 import * as jobCancellation from "@parley/server-kit/transcription/jobCancellation";
-import { DeadLetterError } from "../../core/message-queue/messageQueue";
+import { DeadLetterError } from "../../src/message-queue/messageQueue";
 
 const audioInput = { audioUploadId } as const;
 const firstAttempt = { attempt: 1, lastAttempt: false };

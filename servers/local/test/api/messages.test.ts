@@ -40,9 +40,9 @@ const {
   mockUnclaimAttachments: vi.fn(),
 }));
 
-vi.mock("../../core/data/attachments.data", async (importActual) => {
+vi.mock("../../src/data/attachments.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/attachments.data")>();
+    await importActual<typeof import("../../src/data/attachments.data")>();
   return {
     ...actual,
     claimAttachments: mockClaimAttachments,
@@ -55,14 +55,14 @@ vi.mock("../../core/data/attachments.data", async (importActual) => {
 // join queries behind the history loaders are a data-layer concern. The
 // table stubs stand in for the columns other controllers read at module scope
 // when createApp wires the whole app.
-vi.mock("../../core/db", async () => ({
+vi.mock("../../src/db", async () => ({
   db: {},
   ...(await import("../helpers/dbTableStubs")).tableStubs,
 }));
 
-vi.mock("../../core/data/conversations.data", async (importActual) => {
+vi.mock("../../src/data/conversations.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/conversations.data")>();
+    await importActual<typeof import("../../src/data/conversations.data")>();
   return {
     ...actual,
     findConversation: mockFindConversation,
@@ -71,9 +71,9 @@ vi.mock("../../core/data/conversations.data", async (importActual) => {
   };
 });
 
-vi.mock("../../core/data/messages.data", async (importActual) => {
+vi.mock("../../src/data/messages.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/messages.data")>();
+    await importActual<typeof import("../../src/data/messages.data")>();
   return {
     ...actual,
     findCreateMessageHistory: mockFindCreateMessageHistory,
@@ -83,9 +83,9 @@ vi.mock("../../core/data/messages.data", async (importActual) => {
   };
 });
 
-vi.mock("../../core/data/images.data", async (importActual) => {
+vi.mock("../../src/data/images.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/images.data")>();
+    await importActual<typeof import("../../src/data/images.data")>();
   return {
     ...actual,
     resolveImages: mockResolveImages,
@@ -94,9 +94,9 @@ vi.mock("../../core/data/images.data", async (importActual) => {
   };
 });
 
-vi.mock("../../core/data/transcripts.data", async (importActual) => {
+vi.mock("../../src/data/transcripts.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/transcripts.data")>();
+    await importActual<typeof import("../../src/data/transcripts.data")>();
   return {
     ...actual,
     findMessageTranscriptAttachments: mockFindMessageTranscriptAttachments,
@@ -106,8 +106,8 @@ vi.mock("../../core/data/transcripts.data", async (importActual) => {
 });
 
 // Controllers release deleted objects through the upload module.
-vi.mock("../../core/files", async (importActual) => {
-  const actual = await importActual<typeof import("../../core/files")>();
+vi.mock("../../src/files", async (importActual) => {
+  const actual = await importActual<typeof import("../../src/files")>();
   return {
     ...actual,
     delete: mockDeleteFiles,
@@ -116,9 +116,9 @@ vi.mock("../../core/files", async (importActual) => {
 
 // buildUserTurn is the real one: what the model is handed for an image turn is
 // exactly what these tests are checking.
-vi.mock("../../core/ai/ai_chat_client", async (importActual) => {
+vi.mock("../../src/ai/chat/ai_chat_client", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/ai/ai_chat_client")>();
+    await importActual<typeof import("../../src/ai/chat/ai_chat_client")>();
   return {
     ...actual,
     // The image's file isn't there to read; what matters is where its input goes.
@@ -130,7 +130,7 @@ vi.mock("../../core/ai/ai_chat_client", async (importActual) => {
 
 // The catalog is what the programs listed at startup; here it's whatever a
 // test says the model is.
-vi.mock("../../api/src/memory/chatCatalog", () => ({
+vi.mock("../../src/memory/chatCatalog", () => ({
   chatCatalog: {
     load: async () => ({}),
     list: async () => [],
@@ -139,12 +139,12 @@ vi.mock("../../api/src/memory/chatCatalog", () => ({
   },
 }));
 
-import { createApp } from "../../api/app";
-import { eventHub } from "../../api/src/sse/hub";
-import { MAX_CONTEXT_CHARS } from "../../api/src/controllers/messages.controller";
-import { MAX_TRANSCRIPTS } from "../../api/src/schema/messages.schema";
+import { createApp } from "../../src/app";
+import { eventHub } from "../../src/sse/hub";
+import { MAX_CONTEXT_CHARS } from "../../src/controllers/messages.controller";
+import { MAX_TRANSCRIPTS } from "../../src/schema/messages.schema";
 import { originHeaders } from "../helpers/headers";
-import { type CreateMessageHistory } from "../../core/data/messages.data";
+import { type CreateMessageHistory } from "../../src/data/messages.data";
 
 const conversationId = "550e8400-e29b-41d4-a716-446655440000";
 const messageId = "650e8400-e29b-41d4-a716-446655440111";

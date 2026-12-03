@@ -9,12 +9,14 @@ const mocks = vi.hoisted(() => ({
   initWhisperVad: vi.fn(),
 }));
 
-vi.mock("../../core/ai/decodeAudio", async (importOriginal) => ({
+vi.mock("../../src/ai/transcription/decodeAudio", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   decodeAudio: mocks.decodeAudio,
   pingFfmpeg: mocks.pingFfmpeg,
 }));
-vi.mock("../../core/ai/modelFiles", () => ({ modelFile: mocks.modelFile }));
+vi.mock("../../src/ai/transcription/modelFiles", () => ({
+  modelFile: mocks.modelFile,
+}));
 vi.mock("@fugood/whisper.node", () => ({
   loadWhisperModule: mocks.loadWhisperModule,
   initWhisper: mocks.initWhisper,
@@ -27,7 +29,7 @@ import {
   pingTranscribeAI,
   transcribeAI,
   whisperUsesGpu,
-} from "../../core/ai/ai_transcribe_client";
+} from "../../src/ai/transcription/ai_transcribe_client";
 
 /** 16kHz 16-bit PCM, `seconds` long. */
 const pcmOf = (seconds: number) => Buffer.alloc(seconds * 16_000 * 2);
@@ -280,7 +282,8 @@ describe("dictateAI", () => {
   /** Each case gets its own module: the loaded context lives in there. */
   async function freshDictate() {
     vi.resetModules();
-    return (await import("../../core/ai/ai_transcribe_client")).dictateAI;
+    return (await import("../../src/ai/transcription/ai_transcribe_client"))
+      .dictateAI;
   }
 
   const saying = (text: string) =>

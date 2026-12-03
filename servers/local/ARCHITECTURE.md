@@ -6,7 +6,7 @@ clients talk to, with job updates pushed over server-sent events (`GET
 /events`), which also fetches YouTube videos and runs
 transcription off in-memory queues. It keeps its data in SQLite, in one file under `DATA_DIR`. Migrations in `drizzle/` are
 applied at startup. Statements and transactions run one at a time, in order
-(`core/db/connect.ts` says why), so work inside a transaction goes through
+(`src/db/connect.ts` says why), so work inside a transaction goes through
 its own handle, never `db`.
 
 ## Attachment vocabulary
@@ -22,7 +22,7 @@ Physical SQL names and API fields such as `imageUploadId` and `audioUploadId` re
 ## Files
 
 Uploaded images and audio, and the audio a YouTube fetch downloads, are files
-under `DATA_DIR` (`core/files.ts`): `images/<uploadId>` and
+under `DATA_DIR` (`src/files.ts`): `images/<uploadId>` and
 `audios/<uploadId>`. An upload arrives as a multipart form and is written
 before its row, so a row never points at a missing file; a deletion removes the
 row first, then the file. Whatever a crash leaves between the two, and audio a
@@ -40,7 +40,7 @@ handed it inline, base64-encoded in the prompt (`chatImageInput`).
 ## Chat
 
 Chat runs on the user's own coding agent: Claude Code, Codex, or both,
-whichever is installed and logged in. Each has an adapter in `core/ai/` that
+whichever is installed and logged in. Each has an adapter in `src/ai/chat/` that
 holds everything about talking to it, so when one breaks after an update, its
 file is where to look:
 
@@ -66,7 +66,7 @@ settings, allow edits, or allow all; for Codex those are its own config, the
 `workspace-write` sandbox, and no approvals with full access).
 
 When their settings say to ask, the program's request becomes an approval card
-in the chat (`api/src/memory/toolApprovals.ts`), which waits for as long as the
+in the chat (`src/memory/toolApprovals.ts`), which waits for as long as the
 reply runs. Each adapter turns its program's request into the card and the
 person's answer back into the program's: Claude Code's "don't ask again" is its
 own suggestion, saved to its settings; Codex's is the rule it proposes, or this
@@ -81,7 +81,7 @@ like titles, run as a plain model with no tools or settings, since they read
 text they shouldn't act on: Claude Code's Haiku, or Codex's default model when
 it's the only one.
 
-At startup the API asks both for their models (`api/src/memory/chatCatalog.ts`).
+At startup the API asks both for their models (`src/memory/chatCatalog.ts`).
 It needs only one; a missing one is logged with why, and its models stay out
 until a restart finds it.
 
@@ -90,15 +90,15 @@ until a restart finds it.
 Audio is transcribed on this machine by whisper.cpp, through the
 `@fugood/whisper.node` binding, whose prebuilt build for this platform the
 install picks (Metal on Apple Silicon, the CPU elsewhere). ffmpeg, from
-`ffmpeg-static`, decodes the file to 16kHz PCM (`core/ai/decodeAudio.ts`);
+`ffmpeg-static`, decodes the file to 16kHz PCM (`src/ai/transcription/decodeAudio.ts`);
 Silero voice detection finds the speech, and only that is transcribed, with
-times mapped back to the original (`core/ai/speechOnly.ts`). The language is
+times mapped back to the original (`src/ai/transcription/speechOnly.ts`). The language is
 detected. The transcript is joined into paragraphs, breaking where the
 speaker pauses or at a sentence end once a paragraph passes 500 characters,
 and `transcribeAI` gives up on a run that finishes no segment for ten
 minutes. Models download into `DATA_DIR/models` the first time they're used,
 from Hugging Face at a fixed commit, and a download whose sha256 isn't the one
-pinned in `ai_transcribe_client.ts` is thrown away (`core/ai/modelFiles.ts`).
+pinned in `ai_transcribe_client.ts` is thrown away (`src/ai/transcription/modelFiles.ts`).
 
 Dictating a message skips all of the above but the model: `POST
 /speech/transcribe` takes a short recording as its body and answers with the
@@ -121,7 +121,7 @@ them can't run, it aborts instead of starting half-alive.
 
 ## Message queues
 
-Defined in `core/message-queue/queues.ts`:
+Defined in `src/message-queue/queues.ts`:
 
 | Queue                | Producer → Consumer                          | Payload                                          |
 | -------------------- | -------------------------------------------- | ------------------------------------------------ |
@@ -131,7 +131,7 @@ Defined in `core/message-queue/queues.ts`:
 | `transcribe`         | upload route / YouTube fetch → transcription | `{ audioUploadId }`                              |
 | `transcribe_done`    | transcription → browser notifier             | `{ audioUploadId }`                              |
 
-The queues are in memory (`core/message-queue/messageQueue.ts`). Each
+The queues are in memory (`src/message-queue/messageQueue.ts`). Each
 queue's consumer takes its messages one at a time, in the order they were
 published, and publishing never runs a handler inside the publisher.
 
@@ -167,7 +167,7 @@ again, with the caption preference stored on its row; any other is transcribed.
 ```
 
 A YouTube upload takes the same path one step earlier: the API publishes
-`yt_fetch`, and the YouTube fetch (`api/src/youtubeFetch.ts`, running the
+`yt_fetch`, and the YouTube fetch (`src/transcription/youtubeFetch.ts`, running the
 `yt-dlp` program) takes it. When captions are preferred, it tries them first:
 if the video has a caption track, it skips the audio download and publishes
 `caption_transcript` with the caption text in the message, which the
@@ -205,7 +205,7 @@ port and calls the API on this one. The desktop app (`desktop/`) starts this
 same process and shows the page in its own window.
 
 With no sign-in, the browser is the way in, so the API answers only pages it
-trusts (`api/src/allowedHosts.ts`): this machine's.
+trusts (`src/allowedHosts.ts`): this machine's.
 
 - a request addressed to anything but `localhost`, `127.0.0.1`, `[::1]`, a
   name in `ALLOWED_HOSTS` or the desktop app's phone access name is refused,

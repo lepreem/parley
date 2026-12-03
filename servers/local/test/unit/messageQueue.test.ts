@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as mq from "../../core/message-queue/messageQueue";
+import * as mq from "../../src/message-queue/messageQueue";
 import {
   DeadLetterError,
   queues as QUEUES,
   resetQueues,
-} from "../../core/message-queue/messageQueue";
+} from "../../src/message-queue/messageQueue";
 
 const first = {
   audioUploadId: "11111111-1111-4111-8111-111111111111",

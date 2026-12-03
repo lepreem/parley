@@ -18,14 +18,14 @@ const {
   mockDeleteFiles: vi.fn(),
 }));
 
-vi.mock("../../core/db", async () => ({
+vi.mock("../../src/db", async () => ({
   db: {},
   ...(await import("../helpers/dbTableStubs")).tableStubs,
 }));
 
-vi.mock("../../core/data/jobs.data", async (importActual) => {
+vi.mock("../../src/data/jobs.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/jobs.data")>();
+    await importActual<typeof import("../../src/data/jobs.data")>();
   return {
     ...actual,
     findAudioJob: mockFindAudioJob,
@@ -34,16 +34,16 @@ vi.mock("../../core/data/jobs.data", async (importActual) => {
   };
 });
 
-vi.mock("../../core/data/transcripts.data", async (importActual) => {
+vi.mock("../../src/data/transcripts.data", async (importActual) => {
   const actual =
-    await importActual<typeof import("../../core/data/transcripts.data")>();
+    await importActual<typeof import("../../src/data/transcripts.data")>();
   return {
     ...actual,
     findJobTranscript: mockFindJobTranscript,
   };
 });
 
-vi.mock("../../core/message-queue/messageQueue", () => {
+vi.mock("../../src/message-queue/messageQueue", () => {
   const queues = {
     TRANSCRIBE: "transcribe",
     TRANSCRIBE_DONE: "transcribe_done",
@@ -58,8 +58,8 @@ vi.mock("../../core/message-queue/messageQueue", () => {
   };
 });
 
-vi.mock("../../core/files", async (importActual) => {
-  const actual = await importActual<typeof import("../../core/files")>();
+vi.mock("../../src/files", async (importActual) => {
+  const actual = await importActual<typeof import("../../src/files")>();
   return {
     ...actual,
     delete: mockDeleteFiles,
@@ -68,7 +68,7 @@ vi.mock("../../core/files", async (importActual) => {
   };
 });
 
-import { createApp } from "../../api/app";
+import { createApp } from "../../src/app";
 import { originHeaders } from "../helpers/headers";
 
 const audioUploadId = "550e8400-e29b-41d4-a716-446655440000";

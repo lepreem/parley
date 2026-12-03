@@ -14,7 +14,7 @@ const dataDirs = vi.hoisted(async () => {
   return { shared, own: process.env.DATA_DIR };
 });
 
-import * as files from "../../core/files";
+import * as files from "../../src/files";
 
 afterAll(async () => {
   const { shared, own } = await dataDirs;
