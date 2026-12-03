@@ -14,6 +14,7 @@ import type {
 import { withTimeout } from "@parley/server-kit/runtime/withTimeout";
 import type { ChatModel } from "@parley/contract";
 import { guestModelsOf, offeredModels } from "./model_catalog";
+import { untilAborted } from "./untilAborted";
 
 const client = new OpenRouter({
   apiKey: getEnv().OPENROUTER_API_KEY,
@@ -206,7 +207,7 @@ async function streamChatAI(
   let full = "";
   let reachedCeiling = false;
 
-  for await (const event of stream) {
+  for await (const event of untilAborted(stream, abortSignal)) {
     switch (event.type) {
       case "error":
         throw new Error(event.message);

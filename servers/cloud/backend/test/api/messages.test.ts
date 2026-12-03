@@ -2156,7 +2156,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
       userId,
       conversationId,
       messageId,
-      { claimToken, onlyRole: "user" },
+      { claimToken },
     );
     expect(mockDeleteObjects).toHaveBeenCalledWith(userId, [
       { kind: "image", uploadId: "old-image" },
@@ -2483,100 +2483,5 @@ describe("stopping a reply", () => {
     });
 
     await (await sendTurn()).text();
-  });
-});
-
-describe("DELETE /conversations/:conversationId/messages/:messageId", () => {
-  it("deletes the message", async () => {
-    mockDeleteOwnedMessage.mockResolvedValueOnce({
-      status: "deleted",
-      ids: [messageId],
-      imageUploadIds: [],
-      lastMessageId: null,
-    });
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ message: "Message deleted" });
-  });
-
-  it("removes the message's images from the bucket", async () => {
-    mockDeleteOwnedMessage.mockResolvedValueOnce({
-      status: "deleted",
-      ids: [messageId, assistantRow.id],
-      imageUploadIds: [imageUploadId, "another-upload"],
-      lastMessageId: null,
-    });
-
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockDeleteObjects).toHaveBeenCalledWith(userId, [
-      { kind: "image", uploadId: imageUploadId },
-      { kind: "image", uploadId: "another-upload" },
-    ]);
-  });
-
-  it("returns 404 when the message does not exist for the user", async () => {
-    mockDeleteOwnedMessage.mockResolvedValueOnce(null);
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-    expect(res.status).toBe(404);
-  });
-
-  it("returns 409 without deleting files while a response is active", async () => {
-    mockDeleteOwnedMessage.mockResolvedValueOnce({ status: "active" });
-
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({
-      message: "A response is already in progress",
-    });
-    expect(mockDeleteObjects).not.toHaveBeenCalled();
-  });
-
-  it("rejects a non-uuid message id with 400", async () => {
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/not-a-uuid`,
-      {
-        method: "DELETE",
-        headers: await authedHeaders(userId),
-      },
-    );
-    expect(res.status).toBe(400);
-    expect(mockDeleteOwnedMessage).not.toHaveBeenCalled();
   });
 });

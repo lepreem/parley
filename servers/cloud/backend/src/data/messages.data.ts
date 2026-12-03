@@ -325,18 +325,23 @@ async function createMessage(
 }
 
 /**
- * Deletes a message and everything after it, moving the conversation head
- * back. A claimed turn blocks it, unless the claim is the caller's own
- * (`claimToken`) — editing a message rewinds under the claim it already holds.
- * `onlyRole` refuses a message of any other role, before anything is deleted.
- * Scoped by conversation as well as owner; null when nothing matched, which
- * the caller reports as a 404.
+ * Deletes a user's message and everything after it, moving the conversation
+ * head back: what editing a message does first. A claimed turn blocks it,
+ * unless the claim is the caller's own (`claimToken`), since an edit rewinds
+ * under the claim it already holds. Scoped by conversation as well as owner;
+ * null when nothing matched, which the caller reports as a 404.
+ *
+ * Only a user's message, refused before anything is deleted. "After" is
+ * worked out from the message's time as JavaScript read it, in milliseconds,
+ * while a turn's two messages share one time to the microsecond. Counting
+ * from the question that's harmless, as it sorts first of the two; counting
+ * from the reply would take the reply's own question with it.
  */
 async function deleteOwnedMessage(
   userId: string,
   conversationId: string,
   messageId: string,
-  options: { claimToken?: string; onlyRole?: MessageRow["role"] } = {},
+  options: { claimToken?: string } = {},
 ) {
   return db.transaction(async (tx) => {
     const [conversation] = await tx
@@ -377,8 +382,7 @@ async function deleteOwnedMessage(
       .limit(1);
 
     if (!targetMessage) return null;
-    if (options.onlyRole && targetMessage.role !== options.onlyRole)
-      return { status: "wrong_role" } as const;
+    if (targetMessage.role !== "user") return { status: "wrong_role" } as const;
 
     const [newHead] = await tx
       .select({ id: ChatMessages.id })

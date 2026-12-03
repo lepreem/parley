@@ -11,6 +11,7 @@
     "./http/audioClip": "./src/http/audioClip.ts",
     "./ids": "./src/ids.ts",
     "./reasoningEfforts": "./src/reasoningEfforts.ts",
+    "./runtime/closeServer": "./src/runtime/closeServer.ts",
     "./runtime/logger": "./src/runtime/logger.ts",
     "./runtime/parseEnv": "./src/runtime/parseEnv.ts",
     "./runtime/preflight": "./src/runtime/preflight.ts",

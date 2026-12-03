@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./hooks/auth/useAuth";
+import { useSignInFailedNotice } from "./hooks/auth/useSignInFailedNotice";
 import { RequireAuth } from "./components/auth/RequireAuth";
 import { LandingPage } from "./components/auth/LandingPage";
 import { LoadingScreen } from "./components/ui/LoadingScreen";
@@ -27,6 +28,8 @@ function LandingRoute() {
 }
 
 function App() {
+  useSignInFailedNotice();
+
   return (
     <Routes>
       <Route path="/" element={<LandingRoute />} />

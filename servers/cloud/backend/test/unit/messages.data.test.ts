@@ -137,7 +137,7 @@ describe("deleteOwnedMessage", () => {
       { activeTurnClaimToken: null, lastMessageId: "message-2" },
     ]);
     returnTargetMessage([
-      { id: "message-2", role: "assistant", createdAt: new Date(2) },
+      { id: "message-2", role: "user", createdAt: new Date(2) },
     ]);
     returnNewHead([{ id: "message-1" }]);
     returnImageRows([
@@ -170,6 +170,22 @@ describe("deleteOwnedMessage", () => {
       lastMessageId: "message-1",
       updatedAt: expect.any(Date),
     });
+  });
+
+  // Counting "after" from a reply would take the reply's own question too.
+  it("refuses a reply, deleting nothing", async () => {
+    returnLockedConversation([
+      { activeTurnClaimToken: null, lastMessageId: "message-2" },
+    ]);
+    returnTargetMessage([
+      { id: "message-2", role: "assistant", createdAt: new Date(2) },
+    ]);
+
+    await expect(
+      messages.deleteOwnedMessage("user-1", "conversation-1", "message-2"),
+    ).resolves.toEqual({ status: "wrong_role" });
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(mockUpdate).not.toHaveBeenCalled();
   });
 
   it("returns null when the target message is not owned by the conversation", async () => {

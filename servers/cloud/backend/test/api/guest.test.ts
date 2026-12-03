@@ -31,7 +31,12 @@ vi.mock("../../src/db", async () => ({
 import { createApp } from "../../src/app";
 import { COOKIE_KEYS } from "../../src/cookies/session";
 import { resetRateLimits } from "../../src/memory/rateLimitCounts";
-import { guestCookieHeader, sessionCookieHeader } from "../helpers/session";
+import {
+  callbackUrl,
+  guestCookieHeader,
+  sessionCookieHeader,
+  signInCookieHeader,
+} from "../helpers/session";
 
 const guestId = "guest_00000000-0000-4000-8000-000000000002";
 const origin = process.env.CLIENT_URL!;
@@ -197,8 +202,10 @@ describe("GET /auth/callback", () => {
   it("moves a guest's chats to the account they sign in to", async () => {
     const res = await (
       await createApp()
-    ).request("http://localhost/auth/callback?code=test", {
-      headers: { Cookie: await guestCookieHeader(guestId) },
+    ).request(callbackUrl(), {
+      headers: {
+        Cookie: `${await guestCookieHeader(guestId)}; ${signInCookieHeader()}`,
+      },
     });
 
     expect(res.status).toBe(302);
@@ -215,12 +222,28 @@ describe("GET /auth/callback", () => {
   it("moves nothing for someone who wasn't a guest", async () => {
     const res = await (
       await createApp()
-    ).request("http://localhost/auth/callback?code=test", {
-      headers: { Cookie: await sessionCookieHeader("user_01OTHER") },
+    ).request(callbackUrl(), {
+      headers: {
+        Cookie: `${await sessionCookieHeader("user_01OTHER")}; ${signInCookieHeader()}`,
+      },
     });
 
     expect(res.status).toBe(302);
     expect(mockAdoptGuest).not.toHaveBeenCalled();
+  });
+
+  // The link someone else started: a guest who opens it keeps their chats.
+  it("moves nothing when the browser didn't start the sign-in", async () => {
+    const res = await (
+      await createApp()
+    ).request(callbackUrl(), {
+      headers: { Cookie: await guestCookieHeader(guestId) },
+    });
+
+    expect(res.status).toBe(302);
+    expect(mockGetAuthSessionFromCode).not.toHaveBeenCalled();
+    expect(mockAdoptGuest).not.toHaveBeenCalled();
+    expect(sessionCookieOf(res)).toBeUndefined();
   });
 
   it("still signs in when the move fails", async () => {
@@ -228,8 +251,10 @@ describe("GET /auth/callback", () => {
 
     const res = await (
       await createApp()
-    ).request("http://localhost/auth/callback?code=test", {
-      headers: { Cookie: await guestCookieHeader(guestId) },
+    ).request(callbackUrl(), {
+      headers: {
+        Cookie: `${await guestCookieHeader(guestId)}; ${signInCookieHeader()}`,
+      },
     });
 
     expect(res.status).toBe(302);

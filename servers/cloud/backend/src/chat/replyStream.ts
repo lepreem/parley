@@ -19,6 +19,8 @@ import {
 } from "./turn";
 import type { TurnClaim } from "./turnClaim";
 
+const log = logger.child({ component: "reply-stream" });
+
 /**
  * Answers a turn as server-sent events: `delta` ({ delta }) per model chunk,
  * then `done` ({ lastMessageId, stopped, stats }) once the turn is stored, `cancelled`
@@ -75,7 +77,7 @@ export async function streamTurn(
     prepared,
     entry,
     sseEvents,
-  }).catch((error: unknown) => logger.error("Writing a reply failed", error));
+  }).catch((error: unknown) => log.error("Writing a reply failed", error));
   return sseEvents.respond(c);
 }
 
@@ -144,6 +146,22 @@ async function writeReply({
       sseEvents.push("cancelled", {});
     }
   } catch (error) {
+    // The only record of why: the client is told the same thing whether the
+    // provider failed, the call timed out or the turn couldn't be saved.
+    const context = {
+      conversationId: request.conversationId,
+      model: request.chosenModelId,
+      // How much of a reply was lost with it.
+      replyChars: entry.text.length,
+      afterMs: msSince(metrics.startedAt),
+    };
+    if (error instanceof NoRoomToReply) {
+      log.warn("Chat turn had no room to reply", context);
+    } else {
+      log.error("Chat turn failed", error, context);
+    }
+    // Released before the client is told, so a retry sent at once doesn't
+    // meet its own claim. Never throws: release logs what it can't let go of.
     await claim.release();
     sseEvents.push("error", {
       message:

@@ -315,7 +315,7 @@ export async function rewindTo(
     request.userId,
     request.conversationId,
     messageId,
-    { claimToken: claim.token, onlyRole: "user" },
+    { claimToken: claim.token },
   );
 
   if (!rewound) {

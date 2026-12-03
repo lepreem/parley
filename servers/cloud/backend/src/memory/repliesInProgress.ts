@@ -14,4 +14,6 @@ export const repliesInProgress = {
     byKey.find(keyOf(userId, conversationId)),
   stop: (userId: string, conversationId: string) =>
     byKey.stop(keyOf(userId, conversationId)),
+  stopAllAfter: byKey.stopAllAfter,
+  whenIdle: byKey.whenIdle,
 };

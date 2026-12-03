@@ -13,7 +13,6 @@ import {
   measurePreparation,
   withPreparationMetrics,
 } from "../metrics/preparationMetrics";
-import { uploads } from "../uploads/uploads";
 import { memory } from "../memory";
 import { streamTurn, type TurnMetrics } from "../chat/replyStream";
 import { authed } from "../middleware/auth.middleware";
@@ -187,31 +186,5 @@ export const handleStopReply = authed.createHandlers(
     return memory.repliesInProgress.stop(c.var.userId, conversationId)
       ? c.body(null, 204)
       : c.json({ message: "No reply in progress" }, 404);
-  },
-);
-
-/** DELETE /conversations/:conversationId/messages/:messageId */
-export const handleDeleteMessage = authed.createHandlers(
-  validate("param", messageReqParamSchema),
-  async (c) => {
-    const { userId } = c.var;
-    const { conversationId, messageId } = c.req.valid("param");
-
-    const result = await data.messages.deleteOwnedMessage(
-      userId,
-      conversationId,
-      messageId,
-    );
-
-    if (!result) return c.json({ message: "Message not found" }, 404);
-    // Without `onlyRole` the only other outcome is a claimed turn.
-    if (result.status !== "deleted")
-      return c.json({ message: "A response is already in progress" }, 409);
-
-    await uploads.deleteObjects(
-      userId,
-      result.imageUploadIds.map((uploadId) => ({ kind: "image", uploadId })),
-    );
-    return c.json({ message: "Message deleted" }, 200);
   },
 );

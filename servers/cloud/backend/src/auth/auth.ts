@@ -37,8 +37,15 @@ function getJwksUrl() {
   return client.userManagement.getJwksUrl(getEnv().WORKOS_CLIENT_ID);
 }
 
-function getRedirectUrl() {
-  return client.userManagement.getAuthorizationUrl({
+/**
+ * The WorkOS address a sign-in starts at, with what ties its callback to the
+ * browser that started it: a `state` WorkOS hands back with the code, and a
+ * PKCE verifier WorkOS asks for before it trades that code for a session.
+ * Both go in a cookie (cookies/session.ts), so a callback link sent to
+ * someone else signs nobody in.
+ */
+async function startSignIn() {
+  return client.userManagement.getAuthorizationUrlWithPKCE({
     // Specify that we'd like AuthKit to handle the authentication flow
     provider: "authkit",
 
@@ -51,12 +58,14 @@ function getRedirectUrl() {
 /**
  * Exchanges the code WorkOS redirected back with for the user and their
  * tokens: the access token becomes the session cookie as it is, and the
- * refresh token is what gets a new one when it expires.
+ * refresh token is what gets a new one when it expires. WorkOS refuses the
+ * code without the verifier its sign-in started with.
  */
-async function getAuthSessionFromCode(code: string) {
+async function getAuthSessionFromCode(code: string, codeVerifier: string) {
   const { user, accessToken, refreshToken } =
     await client.userManagement.authenticateWithCode({
       code,
+      codeVerifier,
       clientId: getEnv().WORKOS_CLIENT_ID,
     });
   return { userId: user.id, accessToken, refreshToken };
@@ -89,7 +98,7 @@ async function revokeAuthSession(sessionId: string): Promise<void> {
 export const workos = {
   ping,
   getJwksUrl,
-  getRedirectUrl,
+  startSignIn,
   getAuthSessionFromCode,
   refreshAuthSession,
   revokeAuthSession,

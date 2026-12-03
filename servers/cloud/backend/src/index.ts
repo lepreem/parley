@@ -10,8 +10,11 @@ import {
 } from "./transcription/transcribeJob";
 import { handleYoutubeCaptionsJob } from "./transcription/youtubeCaptionsJob";
 
+import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
+import { closeServer } from "@parley/server-kit/runtime/closeServer";
 import { createApp } from "./app";
+import { memory } from "./memory";
 
 const env = getEnv();
 
@@ -57,27 +60,59 @@ await mq.consume(mq.queues.YT_FETCH_CAPTIONS, handleYoutubeCaptionsJob, {
 const stopRecurring = recurring.start();
 
 /**
- * Stop taking work, then let go of the connections.
+ * How long shutdown may take before the process exits anyway. Docker has to
+ * wait longer than this before it kills the container, or the drain below is
+ * cut short: `stop_grace_period` in compose.yaml.
+ */
+const SHUTDOWN_GRACE_MS = 30_000;
+
+/**
+ * How long replies being written get to finish. The ones still going are then
+ * stopped as the stop button would stop them, which leaves the rest of the
+ * grace to save them.
+ */
+const REPLY_GRACE_MS = 20_000;
+
+/**
+ * Stop taking work, let what is running finish, then let go of the
+ * connections.
  *
- * Transcriptions in progress get the grace period to finish rather than
- * paying Deepgram twice for them. Abandoning one would still be correct: its
+ * The server stops listening first, so nothing starts that the exit would
+ * cut off. Requests it already has are answered.
+ *
+ * A reply being written gets REPLY_GRACE_MS to finish. A turn saves nothing
+ * until its reply is done, and holds its conversation until then, so exiting
+ * mid-reply would lose the question and leave the conversation refusing
+ * messages until the claim's lease ran out. One still going when the time is
+ * up is stopped instead: what it wrote is saved, marked stopped, and the
+ * conversation is free.
+ *
+ * Transcriptions in progress get the whole grace to finish rather than
+ * paying Deepgram twice for them. Abandoning one is still correct: its
  * delivery goes unacked and the next process reclaims the job under a new
  * claim token, so a transcription that outlasts the grace is simply
  * redelivered.
- *
- * A reply streaming when this fires is not lost: the model run is deliberately
- * decoupled from the response stream, so the turn still completes and is
- * stored, and the client refetches it. The conversation claim it holds is
- * covered by its lease, so even a hard kill frees the conversation rather than
- * locking it.
  */
 onShutdown(
   async () => {
-    await Promise.all([mq.stopConsuming(), stopRecurring()]);
-    // An open event stream would hold the server open until it ended.
+    // serve() is typed for HTTP/2 servers too; this one is node:http's.
+    const serverClosed = closeServer(server as Server);
+    memory.repliesInProgress.stopAllAfter(REPLY_GRACE_MS);
+    await Promise.all([
+      mq.stopConsuming(),
+      stopRecurring(),
+      // Not left to the server closing: a reply whose page has gone holds no
+      // connection.
+      memory.repliesInProgress.whenIdle(),
+    ]);
+    // After the work, so a page still open hears how it ended. An open event
+    // stream would hold the server open until it ended.
     await eventHub.close();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await serverClosed;
+    // A request still being prepared when the wait above ended, whose page
+    // then went.
+    await memory.repliesInProgress.whenIdle();
     await mq.close();
   },
-  { graceMs: 30_000 },
+  { graceMs: SHUTDOWN_GRACE_MS },
 );
