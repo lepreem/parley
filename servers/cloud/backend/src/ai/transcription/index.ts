@@ -15,7 +15,7 @@ import {
 } from "./model_catalog";
 
 export { ping, transcribe, type Transcription } from "./deepgram";
-export { transcribeDictation } from "./dictation";
+export { tidyDictation, transcribeDictation } from "./dictation";
 
 /** Exported for tests that seed the catalog; callers use model(). */
 export function getTranscribeModelData(): Promise<TranscribeModelData> {

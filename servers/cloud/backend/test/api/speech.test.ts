@@ -1,10 +1,13 @@
 import { MAX_DICTATION_BYTES } from "@parley/contract/limits";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockTranscribeDictation, envOverrides } = vi.hoisted(() => ({
-  mockTranscribeDictation: vi.fn(),
-  envOverrides: {} as { OPENROUTER_DICTATION_API_KEY?: undefined },
-}));
+const { mockTranscribeDictation, mockTidyDictation, envOverrides } = vi.hoisted(
+  () => ({
+    mockTranscribeDictation: vi.fn(),
+    mockTidyDictation: vi.fn(),
+    envOverrides: {} as { OPENROUTER_DICTATION_API_KEY?: undefined },
+  }),
+);
 
 vi.mock("../../src/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/env")>();
@@ -21,6 +24,7 @@ vi.mock("../../src/db", async () => ({
 
 vi.mock("../../src/ai/transcription/dictation", () => ({
   transcribeDictation: mockTranscribeDictation,
+  tidyDictation: mockTidyDictation,
 }));
 
 import { createApp } from "../../src/app";
@@ -47,9 +51,23 @@ beforeEach(() => {
   resetRateLimits();
   delete envOverrides.OPENROUTER_DICTATION_API_KEY;
   mockTranscribeDictation.mockResolvedValue("Hello there.");
+  mockTidyDictation.mockImplementation(async (_key, text: string) => text);
 });
 
 describe("POST /speech/transcribe", () => {
+  it("answers with the transcript, tidied on the dictation key", async () => {
+    mockTranscribeDictation.mockResolvedValue("um so hello there");
+    mockTidyDictation.mockResolvedValue("So hello there.");
+
+    const res = await post(await authedHeaders("user_01"));
+
+    expect(await res.json()).toEqual({ text: "So hello there." });
+    expect(mockTidyDictation).toHaveBeenCalledWith(
+      "test-dictation-key",
+      "um so hello there",
+    );
+  });
+
   it("answers with what was said", async () => {
     const res = await post(await authedHeaders("user_01"));
 
