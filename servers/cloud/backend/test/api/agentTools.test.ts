@@ -46,6 +46,8 @@ vi.mock("../../src/data/transcripts.data", async (importActual) => ({
 vi.mock("../../src/data/jobs.data", async (importActual) => ({
   ...(await importActual<typeof import("../../src/data/jobs.data")>()),
   createAudioJob: mockCreateAudioJob,
+  // The person has no copy of the video yet.
+  findOwnYoutubeJob: vi.fn(async () => null),
 }));
 
 vi.mock("../../src/message-queue/rabbitmq", () => ({

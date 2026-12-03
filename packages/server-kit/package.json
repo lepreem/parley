@@ -21,6 +21,7 @@
     "./sse/hub": "./src/sse/hub.ts",
     "./sse/eventQueue": "./src/sse/eventQueue.ts",
     "./transcription/jobCancellation": "./src/transcription/jobCancellation.ts",
+    "./transcription/promptBlock": "./src/transcription/promptBlock.ts",
     "./transcription/transcript": "./src/transcription/transcript.ts",
     "./webSources": "./src/webSources.ts"
   },

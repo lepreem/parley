@@ -14,7 +14,7 @@ vi.mock("../../core/ai/ai_chat_client", () => ({
   tidyDictation: mockTidyDictation,
 }));
 vi.mock("../../api/src/memory", () => ({
-  memory: { chatCatalog: { helper: mockHelper } },
+  chatCatalog: { helper: mockHelper },
 }));
 
 const HELPER = { model: "haiku", effort: "none" };

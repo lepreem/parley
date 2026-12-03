@@ -35,11 +35,9 @@ function ComposerPreview() {
           <Meter state="ready" />
           <span>
             <span className="block font-mono text-[11px]">
-              youtube/q1-briefing
+              Q1 Planning Briefing
             </span>
-            <span className="block text-[11px] text-faint">
-              ready · 41,208 chars
-            </span>
+            <span className="block text-[11px] text-faint">ready · 42:16</span>
           </span>
         </li>
       </ul>

@@ -129,6 +129,42 @@ export async function findJobsPage(
     .limit(fetchCount);
 }
 
+/**
+ * A job for this video that hasn't failed, asked for the same way (captions
+ * or audio), newest first, so adding a video again hands back the source
+ * already there rather than fetching a second copy. Null when there's none.
+ */
+export async function findYoutubeJob(
+  youtubeVideoId: string,
+  useCaptionsIfAvailable: boolean,
+) {
+  const [row] = await db
+    .select({ audioUploadId: AudioTranscriptionJobs.audioUploadId })
+    .from(AudioTranscriptionJobs)
+    .innerJoin(
+      Attachments,
+      eq(Attachments.attachmentId, AudioTranscriptionJobs.audioUploadId),
+    )
+    .where(
+      and(
+        eq(AudioTranscriptionJobs.youtubeVideoId, youtubeVideoId),
+        eq(
+          AudioTranscriptionJobs.YT_useCaptionsIfAvailable,
+          useCaptionsIfAvailable,
+        ),
+        inArray(AudioTranscriptionJobs.status, [
+          "queued",
+          "processing",
+          "completed",
+        ]),
+      ),
+    )
+    .orderBy(desc(Attachments.createdAt))
+    .limit(1);
+
+  return row ?? null;
+}
+
 /* --------------------------------------------------------------- API writes */
 
 /** The attachment row and the job row, together. */

@@ -19,7 +19,7 @@ export async function handleGetTranscribeJob(c: Context) {
   // A transcript-read failure degrades to null rather than failing the job view.
   const [audioJob, transcriptResult] = await Promise.all([
     data.jobs.findAudioJob(audioUploadId),
-    tryCatch(data.transcripts.findTranscripts([audioUploadId])),
+    tryCatch(data.transcripts.findJobTranscript(audioUploadId)),
   ]);
 
   if (!audioJob) return c.json({ message: "Job not found" }, 404);
@@ -38,7 +38,8 @@ export async function handleGetTranscribeJob(c: Context) {
     fileName: audioJob.fileName,
     source: audioJob.source,
     status: audioJob.status,
-    transcript: transcriptResult.data?.get(audioUploadId) ?? null,
+    transcript: transcriptResult.data?.content ?? null,
+    durationSeconds: transcriptResult.data?.durationSeconds ?? null,
     error: audioJob.error,
     youtubeVideoId: audioJob.youtubeVideoId,
   } satisfies Job);

@@ -76,6 +76,8 @@ vi.mock("../../src/data/jobs.data", async (importActual) => ({
   ...(await importActual<typeof import("../../src/data/jobs.data")>()),
   findAudioJob: mockFindAudioJob,
   createAudioJob: mockCreateAudioJob,
+  // The person has no copy of the video yet.
+  findOwnYoutubeJob: vi.fn(async () => null),
 }));
 
 vi.mock("../../src/data/projects.data", async (importActual) => ({
@@ -279,7 +281,19 @@ describe("answering a background tool's result", () => {
     mockClaimForResume.mockResolvedValue(claimedCall);
     mockFindAudioJob.mockResolvedValue({ status: "completed", error: null });
     mockFindTranscripts.mockResolvedValue(
-      new Map([[audioUploadId, "Never gonna give you up."]]),
+      new Map([
+        [
+          audioUploadId,
+          {
+            content: "Never gonna give you up.",
+            label: {
+              name: "Rick Astley Song",
+              source: "youtube" as const,
+              youtubeVideoId: "dQw4w9WgXcQ",
+            },
+          },
+        ],
+      ]),
     );
     mockComplete.mockResolvedValue("It's a song about commitment.");
   });
@@ -295,6 +309,7 @@ describe("answering a background tool's result", () => {
     const last = JSON.stringify(prompt.at(-1));
     expect(last).toContain("From Parley, not the user");
     expect(last).toContain("Never gonna give you up.");
+    expect(last).toContain('name=\\"Rick Astley Song\\"');
     // No limit on chains: a reply to a result can start more work.
     expect(options.tools?.definitions.map((d) => d.name)).toContain(
       "add_youtube_transcript",

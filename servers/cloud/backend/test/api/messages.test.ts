@@ -168,6 +168,12 @@ import {
 import { type HistoryCandidate } from "../../src/data/messages.data";
 import type { ReplyStreamEvents } from "@parley/contract";
 
+const audioLabel = {
+  name: "talk.mp3",
+  source: "audio" as const,
+  youtubeVideoId: null,
+};
+
 const conversationId = "550e8400-e29b-41d4-a716-446655440000";
 const messageId = "650e8400-e29b-41d4-a716-446655440111";
 const userId = "user_01OWNER";
@@ -666,7 +672,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     const audioUploadId = "950e8400-e29b-41d4-a716-446655440444";
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "Transcript"]]),
+      new Map([[audioUploadId, { content: "Transcript", label: audioLabel }]]),
     );
     let finishGeneration!: (content: string) => void;
     mockChatAI.mockImplementationOnce(
@@ -1726,7 +1732,9 @@ describe("POST /conversations/:conversationId/messages", () => {
       createMessageHistory({
         id: olderId,
         content: "Earlier",
-        transcripts: [{ audioUploadId: "audio-history", content: "T" }],
+        transcripts: [
+          { audioUploadId: "audio-history", content: "T", label: audioLabel },
+        ],
       }),
     ]);
     mockChatAI.mockResolvedValueOnce("Hello world");
@@ -1756,7 +1764,9 @@ describe("POST /conversations/:conversationId/messages", () => {
       createMessageHistory({
         id: assistantRow.id,
         content: "Newer",
-        transcripts: [{ audioUploadId: "audio-history", content: "T" }],
+        transcripts: [
+          { audioUploadId: "audio-history", content: "T", label: audioLabel },
+        ],
       }),
     ]);
     mockChatAI.mockResolvedValueOnce("Hello world");
@@ -1883,11 +1893,21 @@ describe("POST /conversations/:conversationId/messages", () => {
     const firstTranscript = "the interview transcript";
     const secondTranscript = "the product demonstration transcript";
 
-    it("sends multiple transcripts in order and records their links", async () => {
+    it("sends multiple transcripts in order, each named, and records their links", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
         new Map([
-          [firstAudioUploadId, firstTranscript],
-          [secondAudioUploadId, secondTranscript],
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+          [
+            secondAudioUploadId,
+            {
+              content: secondTranscript,
+              label: {
+                name: "Product Demo Walkthrough",
+                source: "youtube",
+                youtubeVideoId: "jNQXAC9IVRw",
+              },
+            },
+          ],
         ]),
       );
       mockChatAI.mockResolvedValueOnce("Hello world");
@@ -1905,7 +1925,11 @@ describe("POST /conversations/:conversationId/messages", () => {
         [
           {
             role: "user",
-            content: `${firstTranscript}\n\n${secondTranscript}\n\nCompare these`,
+            content: [
+              `<transcript name="talk.mp3" source="audio file">\n${firstTranscript}\n</transcript>`,
+              `<transcript name="Product Demo Walkthrough" source="YouTube video https://www.youtube.com/watch?v=jNQXAC9IVRw">\n${secondTranscript}\n</transcript>`,
+              "Compare these",
+            ].join("\n\n"),
           },
         ],
         expect.objectContaining({ onDelta: expect.any(Function) }),
@@ -1931,8 +1955,16 @@ describe("POST /conversations/:conversationId/messages", () => {
           role: "user",
           content: "Compare these",
           transcripts: [
-            { audioUploadId: "audio-first", content: firstTranscript },
-            { audioUploadId: "audio-second", content: secondTranscript },
+            {
+              audioUploadId: "audio-first",
+              content: firstTranscript,
+              label: audioLabel,
+            },
+            {
+              audioUploadId: "audio-second",
+              content: secondTranscript,
+              label: audioLabel,
+            },
           ],
         }),
       ]);
@@ -1994,7 +2026,9 @@ describe("POST /conversations/:conversationId/messages", () => {
 
     it("counts a repeated transcript once", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, firstTranscript]]),
+        new Map([
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+        ]),
       );
 
       const response = await postMessage({
@@ -2008,7 +2042,9 @@ describe("POST /conversations/:conversationId/messages", () => {
 
     it("returns 404 when any requested transcript is unavailable", async () => {
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, firstTranscript]]),
+        new Map([
+          [firstAudioUploadId, { content: firstTranscript, label: audioLabel }],
+        ]),
       );
 
       const response = await postMessage({
@@ -2029,7 +2065,12 @@ describe("POST /conversations/:conversationId/messages", () => {
     it("refuses combined transcript content past the context budget", async () => {
       const oversizedTranscript = "x".repeat(MAX_CONTEXT_CHARS);
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, oversizedTranscript]]),
+        new Map([
+          [
+            firstAudioUploadId,
+            { content: oversizedTranscript, label: audioLabel },
+          ],
+        ]),
       );
 
       const response = await postMessage({
@@ -2051,7 +2092,9 @@ describe("POST /conversations/:conversationId/messages", () => {
       const long = "x".repeat(Math.floor(MAX_CONTEXT_CHARS / 3));
       const transcript = "y".repeat(MAX_CONTEXT_CHARS / 2);
       mockFindTranscripts.mockResolvedValueOnce(
-        new Map([[firstAudioUploadId, transcript]]),
+        new Map([
+          [firstAudioUploadId, { content: transcript, label: audioLabel }],
+        ]),
       );
       mockFindContextHistory.mockResolvedValueOnce([
         createMessageHistory({ role: "user", content: `newest ${long}` }),
@@ -2158,7 +2201,12 @@ describe("POST /conversations/:conversationId/messages", () => {
     const audioUploadId = "950e8400-e29b-41d4-a716-446655440444";
     mockResolveImages.mockResolvedValueOnce([]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "x".repeat(MAX_CONTEXT_CHARS + 1)]]),
+      new Map([
+        [
+          audioUploadId,
+          { content: "x".repeat(MAX_CONTEXT_CHARS + 1), label: audioLabel },
+        ],
+      ]),
     );
 
     const res = await postMessage({
@@ -2256,6 +2304,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
   };
 
   it("validates, rewinds under its own claim, and streams a new turn", async () => {
+    const editedTurnText = `<transcript name="talk.mp3" source="audio file">\nEdited transcript\n</transcript>\n\nUpdated question`;
     mockFindContextHistory.mockResolvedValueOnce([
       createMessageHistory({
         id: assistantRow.id,
@@ -2270,7 +2319,9 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
     ]);
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "Edited transcript"]]),
+      new Map([
+        [audioUploadId, { content: "Edited transcript", label: audioLabel }],
+      ]),
     );
     mockDeleteOwnedMessage.mockResolvedValueOnce({
       status: "deleted",
@@ -2309,7 +2360,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
     );
     expect(stats?.context).toMatchObject({
       historyMessages: 2,
-      newTurnChars: "Edited transcript\n\nUpdated question".length,
+      newTurnChars: editedTurnText.length,
     });
 
     // The history stops before the edited message.
@@ -2347,7 +2398,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
           content: [
             {
               type: "input_text",
-              text: "Edited transcript\n\nUpdated question",
+              text: editedTurnText,
             },
             {
               type: "input_image",
@@ -2514,7 +2565,12 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
 
   it("does not rewind when the edited turn exceeds the context budget", async () => {
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([[audioUploadId, "x".repeat(MAX_CONTEXT_CHARS)]]),
+      new Map([
+        [
+          audioUploadId,
+          { content: "x".repeat(MAX_CONTEXT_CHARS), label: audioLabel },
+        ],
+      ]),
     );
 
     const response = await patchMessage({

@@ -23,7 +23,10 @@ import {
   MAX_IMAGES_PER_MESSAGE,
   type FileKind,
 } from "../media/fileKind";
-import { youtubeLabel } from "../media/youtube";
+import {
+  youtubePlaceholderName,
+  youtubeVideoId,
+} from "@parley/contract/youtube";
 import { useDeleteJobMutation } from "../hooks/queries/useJobQueries";
 import { useServer } from "../hooks/server/useServer";
 import { useToast } from "../hooks/toast/useToast";
@@ -299,7 +302,7 @@ export function SourcesProvider({ children }: { children: ReactNode }) {
     (draftKey: string, url: string) => {
       const source = stageSource({
         kind: "youtube",
-        name: youtubeLabel(url),
+        name: youtubePlaceholderName(youtubeVideoId(url) ?? url),
         status: "uploading",
         youtubeUrl: url,
       });

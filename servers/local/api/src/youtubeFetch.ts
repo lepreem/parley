@@ -38,6 +38,29 @@ const PERMANENT_FAILURES = [
 /** How much of a failure the job keeps to show the user. */
 const MAX_ERROR_CHARS = 500;
 
+/** What a fetch does with the video's metadata once it has it. */
+type OnProbed = (info: ytDlp.VideoInfo) => Promise<void>;
+
+/**
+ * Names the job's source after the video. The title comes with the metadata
+ * the fetch reads anyway, so it costs no request of its own. A failure here
+ * leaves the placeholder name and the fetch carries on.
+ */
+function namesSource(audioUploadId: string): OnProbed {
+  return async ({ title }) => {
+    const name = title?.trim();
+    if (!name) return;
+    try {
+      await data.attachments.renameAttachment(audioUploadId, name);
+    } catch (error) {
+      log.warn("Could not name the source", {
+        audioUploadId,
+        error: messageOf(error),
+      });
+    }
+  };
+}
+
 /**
  * Only yt-dlp's own failures are worth another try. Ours (oversized audio, no
  * output file) come out the same every time.
@@ -79,9 +102,12 @@ type CaptionEvents = {
 export async function fetchCaptions(
   url: string,
   cancelled: AbortSignal,
+  onProbed?: OnProbed,
 ): Promise<TranscriptSegment[] | null> {
   try {
-    const trackUrl = captionTrackUrl(await ytDlp.probe(url, cancelled));
+    const info = await ytDlp.probe(url, cancelled);
+    await onProbed?.(info);
+    const trackUrl = captionTrackUrl(info);
     if (!trackUrl) {
       log.info("No usable captions", { url });
       return null;
@@ -127,10 +153,12 @@ async function fetchAndStoreAudio(
   audioUploadId: string,
   url: string,
   cancelled: AbortSignal,
+  onProbed: OnProbed,
 ) {
   cancelled.throwIfAborted();
   // Probe first, so oversized audio is refused before any bytes move.
   const info = await ytDlp.probe(url, cancelled);
+  await onProbed(info);
   const expectedBytes = (info.requested_formats ?? [info]).reduce(
     (sum, format) => sum + (format.filesize ?? format.filesize_approx ?? 0),
     0,
@@ -182,10 +210,11 @@ async function fetchWithRetries(
   audioUploadId: string,
   url: string,
   cancelled: AbortSignal,
+  onProbed: OnProbed,
 ) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await fetchAndStoreAudio(audioUploadId, url, cancelled);
+      return await fetchAndStoreAudio(audioUploadId, url, cancelled, onProbed);
     } catch (error) {
       if (
         cancelled.aborted ||
@@ -222,8 +251,9 @@ export async function handleYoutubeFetch({
   try {
     if (!(await data.jobs.findAudioJob(audioUploadId))) return;
 
+    const onProbed = namesSource(audioUploadId);
     const captions = useCaptionsIfAvailable
-      ? await fetchCaptions(url, cancelled)
+      ? await fetchCaptions(url, cancelled, onProbed)
       : null;
     cancelled.throwIfAborted();
     if (captions) {
@@ -234,7 +264,7 @@ export async function handleYoutubeFetch({
       return;
     }
 
-    await fetchWithRetries(audioUploadId, url, cancelled);
+    await fetchWithRetries(audioUploadId, url, cancelled, onProbed);
     cancelled.throwIfAborted();
   } catch (error) {
     // The user deleted the job, so there's nothing to report it failed on.

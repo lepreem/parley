@@ -10,6 +10,10 @@
 
 import type { ChatModel, ReasoningEffort, TurnStats } from "@parley/contract";
 import { CAPABILITIES, howToReach } from "@parley/contract/tiers";
+import {
+  withTranscripts,
+  type TranscriptLabel,
+} from "@parley/server-kit/transcription/promptBlock";
 import { chat } from "../ai";
 import type * as data from "../data";
 import { refusalOf } from "../middleware/auth.middleware";
@@ -25,7 +29,10 @@ export type Reads = {
   /** The chosen model, as the catalog describes it. */
   model: ChatModel | undefined;
   newTurnImages: data.images.ResolvedImage[];
-  transcriptByAudioUploadId: ReadonlyMap<string, string>;
+  transcriptByAudioUploadId: ReadonlyMap<
+    string,
+    { label: TranscriptLabel; content: string }
+  >;
   /** Past turns that may fit, newest first. */
   historyCandidates: data.messages.HistoryCandidate[];
   /** How many of them this process already had the text of. */
@@ -175,17 +182,14 @@ function firstRuleBroken(input: TurnInput, reads: Reads): Rejected | null {
 function newTurnText(input: TurnInput, reads: Reads) {
   const { audioUploadIds } = attachmentIds(input);
   const transcripts = audioUploadIds.flatMap((audioUploadId) => {
-    const content = reads.transcriptByAudioUploadId.get(audioUploadId);
-    return content === undefined ? [] : [{ audioUploadId, content }];
+    const transcript = reads.transcriptByAudioUploadId.get(audioUploadId);
+    return transcript === undefined ? [] : [{ audioUploadId, ...transcript }];
   });
   if (transcripts.length !== audioUploadIds.length) {
     return new Rejected(404, { message: "Transcript not found" });
   }
 
-  const content = withTranscripts(
-    input.content,
-    transcripts.map((transcript) => transcript.content),
-  );
+  const content = withTranscripts(input.content, transcripts);
   if (content.length >= MAX_CONTEXT_CHARS) {
     return new Rejected(413, {
       message: "Message is too long for one message",
@@ -391,7 +395,7 @@ function historyAsPromptText(
   return candidates.map((candidate) => {
     const promptContent = withTranscripts(
       candidate.content,
-      candidate.transcripts.map((transcript) => transcript.content),
+      candidate.transcripts,
     );
     return {
       role: candidate.role,
@@ -434,14 +438,6 @@ function withPagesRead(historyNewestFirst: PromptTurn[], roomChars: number) {
     return { ...turn, promptContent: turn.promptContent + block };
   });
   return { history, pageCount, pageChars };
-}
-
-const TRANSCRIPT_SEPARATOR = "\n\n";
-
-/** A turn's text as the model reads it: its transcripts first, in link order. */
-function withTranscripts(content: string, transcripts: readonly string[]) {
-  if (transcripts.length === 0) return content;
-  return `${transcripts.join(TRANSCRIPT_SEPARATOR)}${TRANSCRIPT_SEPARATOR}${content}`;
 }
 
 /**

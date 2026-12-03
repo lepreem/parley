@@ -108,6 +108,14 @@ export async function unclaimAttachments(
     .where(eq(AttachmentTurnReservations.claimToken, claimToken));
 }
 
+/** Gives an attachment the name people see it by. */
+export async function renameAttachment(attachmentId: string, fileName: string) {
+  await db
+    .update(Attachments)
+    .set({ fileName })
+    .where(eq(Attachments.attachmentId, attachmentId));
+}
+
 export async function createAttachment(
   values: AttachmentValues,
   executor: Executor = db,

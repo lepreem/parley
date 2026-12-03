@@ -218,8 +218,16 @@ describe.skipIf(!testState.databaseUrl)("context history in PostgreSQL", () => {
       [questionId, "Compare these"],
     ]);
     expect(history[2].transcripts).toEqual([
-      { audioUploadId: firstAudioId, content: "First transcript" },
-      { audioUploadId: secondAudioId, content: "Second transcript" },
+      {
+        audioUploadId: firstAudioId,
+        content: "First transcript",
+        label: { name: "a.mp3", source: "audio", youtubeVideoId: null },
+      },
+      {
+        audioUploadId: secondAudioId,
+        content: "Second transcript",
+        label: { name: "b.mp3", source: "audio", youtubeVideoId: null },
+      },
     ]);
     expect(history[2].images.map((image) => image.imageUploadId)).toEqual([
       imageId,

@@ -79,10 +79,13 @@ since only a link they already have is checked.
 
 - **The daily limit** (`youtubeDaily`) counts every video added, cached or
   not. Stop counting the cached ones once they're shown as free.
-- **Later, maybe: search by title.** Parley stores no titles (a source is
-  "YouTube audio"), and getting them means asking YouTube or a service that
-  does. A browsable list would also show unlisted videos someone added, so
-  it should only show public ones.
+- **Later, maybe: search by title.** The cloud names a video's source from
+  its transcript, not its real title (the local server has the real one,
+  from yt-dlp); real titles mean asking YouTube or a service that does, like
+  Supadata's video metadata. A browsable list would also show unlisted videos
+  someone added, so it should only show public ones.
+- **The paste banner** names a video by its id (`youtube/<id>`). The same
+  check could give the name of one Parley already has.
 
 ## YouTube audio in the cloud
 
