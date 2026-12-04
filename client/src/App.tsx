@@ -1,3 +1,4 @@
+import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./hooks/auth/useAuth";
 import { useSignInFailedNotice } from "./hooks/auth/useSignInFailedNotice";
@@ -12,9 +13,29 @@ import {
   servedByLocalServer,
 } from "./config";
 import { ChatView } from "./components/chat/ChatView";
-import { ProjectView } from "./components/projects/ProjectView";
-import { DownloadPage } from "./components/auth/DownloadPage";
-import { SettingsPage } from "./components/settings/SettingsPage";
+
+// Pages hardly anyone opens Parley on are fetched when first visited, so the
+// chat, where nearly every visit starts, doesn't wait for their code.
+const ProjectView = lazy(() =>
+  import("./components/projects/ProjectView").then((module) => ({
+    default: module.ProjectView,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import("./components/settings/SettingsPage").then((module) => ({
+    default: module.SettingsPage,
+  })),
+);
+const DownloadPage = lazy(() =>
+  import("./components/auth/DownloadPage").then((module) => ({
+    default: module.DownloadPage,
+  })),
+);
+
+/** The section's sidebar stays put while a page's code arrives. */
+function Page({ children }: { children: ReactNode }) {
+  return <Suspense fallback={null}>{children}</Suspense>;
+}
 
 /**
  * Landing route: send authenticated users straight to the app. A page the
@@ -38,15 +59,43 @@ function App() {
       <Route element={<RequireAuth />}>
         <Route element={<Section server={cloudServer} />}>
           <Route path="/chat/:conversationId?" element={<ChatView />} />
-          <Route path="/chat/projects/:projectId" element={<ProjectView />} />
-          <Route path="/chat/settings" element={<SettingsPage />} />
+          <Route
+            path="/chat/projects/:projectId"
+            element={
+              <Page>
+                <ProjectView />
+              </Page>
+            }
+          />
+          <Route
+            path="/chat/settings"
+            element={
+              <Page>
+                <SettingsPage />
+              </Page>
+            }
+          />
         </Route>
       </Route>
-      <Route path="/download" element={<DownloadPage />} />
+      <Route
+        path="/download"
+        element={
+          <Suspense fallback={<LoadingScreen />}>
+            <DownloadPage />
+          </Suspense>
+        }
+      />
       {canReachLocalServer ? (
         <Route element={<Section server={localServer} />}>
           <Route path="/local/:conversationId?" element={<ChatView />} />
-          <Route path="/local/settings" element={<SettingsPage />} />
+          <Route
+            path="/local/settings"
+            element={
+              <Page>
+                <SettingsPage />
+              </Page>
+            }
+          />
         </Route>
       ) : (
         <Route
