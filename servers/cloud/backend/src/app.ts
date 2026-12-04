@@ -102,7 +102,10 @@ export async function createApp() {
         c.header("Cache-Control", "no-cache");
       }
     });
-    app.use("*", serveStatic({ root: clientDir }));
+    // The image build leaves a Brotli and a gzip copy beside each script and
+    // stylesheet (scripts/precompressClient.mjs), sent as they are; compress()
+    // leaves a response that already has an encoding alone.
+    app.use("*", serveStatic({ root: clientDir, precompressed: true }));
     // The client's own routes are pages rather than files. Only those: any
     // other path is the API's, and one it doesn't have is a 404.
     const page = serveStatic({ root: clientDir, path: "index.html" });
