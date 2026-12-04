@@ -35,7 +35,7 @@ export function SourceRow({
   onDragChange,
 }: SourceRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useDismissable<HTMLDivElement>(menuOpen, () =>
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(menuOpen, () =>
     setMenuOpen(false),
   );
   const ready = job.status === "completed";
@@ -84,6 +84,7 @@ export function SourceRow({
         )}
 
         <button
+          ref={toggleRef}
           type="button"
           onClick={() => setMenuOpen((open) => !open)}
           aria-label={`Actions for ${job.fileName}`}

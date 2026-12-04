@@ -20,7 +20,9 @@ export function AttachMenu({
   onUseCaptionsChange,
 }: AttachMenuProps) {
   const [open, setOpen] = useState(false);
-  const menuRef = useDismissable<HTMLDivElement>(open, () => setOpen(false));
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(open, () =>
+    setOpen(false),
+  );
   const imageInputRef = useRef<HTMLInputElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
 
@@ -52,6 +54,7 @@ export function AttachMenu({
       />
 
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => setOpen((current) => !current)}
         aria-label="Add a source"

@@ -44,10 +44,13 @@ export function ConversationRow({
   );
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState(conversation.title);
-  const menuRef = useDismissable<HTMLDivElement>(menuOpen, () => {
-    setMenuOpen(false);
-    setChoosingProject(false);
-  });
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(
+    menuOpen,
+    () => {
+      setMenuOpen(false);
+      setChoosingProject(false);
+    },
+  );
   const moveTo = (projectId: string | null) => {
     setMenuOpen(false);
     setChoosingProject(false);
@@ -121,6 +124,7 @@ export function ConversationRow({
       </Link>
 
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => {
           setChoosingProject(false);

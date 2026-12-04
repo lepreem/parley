@@ -27,7 +27,9 @@ export function EffortPicker({
   onChange,
 }: EffortPickerProps) {
   const [open, setOpen] = useState(false);
-  const menuRef = useDismissable<HTMLDivElement>(open, () => setOpen(false));
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(open, () =>
+    setOpen(false),
+  );
 
   if (!reasoning) return null;
 
@@ -57,6 +59,7 @@ export function EffortPicker({
   return (
     <div className="relative">
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => setOpen((isOpen) => !isOpen)}
         aria-label="Choose how hard the model thinks"

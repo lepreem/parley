@@ -146,7 +146,9 @@ export function ModelPicker({
   const [provider, setProvider] = useState<string | null>(null);
   // The providers whose archived models are unfolded.
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
-  const menuRef = useDismissable<HTMLDivElement>(open, () => setOpen(false));
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(open, () =>
+    setOpen(false),
+  );
 
   const byId = useMemo(
     () => new Map(models.map((model) => [model.id, model])),
@@ -323,6 +325,7 @@ export function ModelPicker({
   return (
     <div className="relative">
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => setOpen((current) => !current)}
         disabled={loading}

@@ -32,13 +32,16 @@ export function PermissionPicker({
   onChange: (mode: PermissionMode | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const menuRef = useDismissable<HTMLDivElement>(open, () => setOpen(false));
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(open, () =>
+    setOpen(false),
+  );
   const current = OPTIONS.find((option) => option.mode === value) ?? OPTIONS[0];
   const allowsAll = value === "bypassPermissions";
 
   return (
     <div className="relative">
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => setOpen((isOpen) => !isOpen)}
         aria-label="Choose what chats may do without asking"
