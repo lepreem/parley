@@ -106,6 +106,50 @@ async function requestRefresh(): Promise<Session | null> {
 }
 
 /**
+ * The refresh under way, if any. A request sent meanwhile would carry the
+ * access token it's replacing and come back 401, so it waits for this first.
+ */
+export function refreshInFlight(): Promise<unknown> | undefined {
+  return refreshing;
+}
+
+/**
+ * The last session this browser had, kept so a returning person sees the app
+ * at once while the API confirms it, rather than a loading screen through a
+ * refresh. It only decides what to draw: every request still carries the
+ * cookies, and the API answers by those.
+ */
+const REMEMBERED_KEY = "parley-session";
+
+export function rememberedSession(): Session | null {
+  try {
+    const saved = window.localStorage.getItem(REMEMBERED_KEY);
+    return saved ? parseSession(JSON.parse(saved)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberSession(session: Session | null): void {
+  try {
+    if (!session) {
+      window.localStorage.removeItem(REMEMBERED_KEY);
+      return;
+    }
+    window.localStorage.setItem(
+      REMEMBERED_KEY,
+      // parseSession reads the expiry as the API sends it.
+      JSON.stringify({
+        ...session,
+        expiresAt: new Date(session.expiresAt).toISOString(),
+      }),
+    );
+  } catch {
+    // Storage blocked: the next visit waits for the API instead.
+  }
+}
+
+/**
  * Trades the refresh cookie for a new access token. Resolves to the new
  * session, or null when the session is over and the user has to sign in
  * again; throws when the API couldn't be reached or answered otherwise.

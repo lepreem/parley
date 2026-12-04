@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Its module reads the page at import; refreshing isn't what's tested here.
-vi.mock("./session", () => ({ refreshSession: vi.fn(async () => false) }));
+vi.mock("./session", () => ({
+  refreshSession: vi.fn(async () => false),
+  refreshInFlight: vi.fn(() => undefined),
+}));
 
 import { apiFetch, sendRouted } from "./http";
 import type { Server } from "./server";
