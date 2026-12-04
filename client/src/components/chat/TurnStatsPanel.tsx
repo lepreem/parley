@@ -80,7 +80,7 @@ export function TurnStatsPanel({ stats }: { stats: TurnStats }) {
   const promptChars = context.historyChars + pageChars + context.newTurnChars;
 
   return (
-    <div className="mt-2 rounded-lg border border-line bg-sunk p-3 font-mono text-[11px] text-muted">
+    <div className="mt-2 rounded-lg border border-line bg-sunk p-3 font-mono text-[12px] text-muted">
       <p className="text-faint">
         total <span className="text-ink">{formatMs(stats.totalMs)}</span>
         {stats.firstTokenAfterMs !== null && (

@@ -202,7 +202,7 @@ export function Composer({
           </ul>
         )}
 
-        <div className="rounded-2xl border border-line bg-surface transition-colors focus-within:border-signal">
+        <div className="rounded-2xl border border-line bg-surface shadow-lg shadow-black/10 transition-colors focus-within:border-line-strong">
           <label htmlFor="composer" className="sr-only">
             Message
           </label>
@@ -218,7 +218,7 @@ export function Composer({
             placeholder={
               can.attachments ? "Ask about your sources…" : "Ask anything…"
             }
-            className="block max-h-60 w-full resize-none bg-transparent px-4 pt-3.5 text-[15px] leading-relaxed outline-none placeholder:text-faint"
+            className="block max-h-60 w-full resize-none bg-transparent px-4 pt-3.5 text-[16px] leading-relaxed outline-none placeholder:text-faint"
           />
 
           <div className="flex items-center gap-1 px-2.5 pb-2.5 pt-1">
@@ -264,7 +264,7 @@ export function Composer({
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
                   webSearch
                     ? "bg-signal-tint text-signal-ink"
-                    : "text-muted hover:bg-sunk hover:text-ink"
+                    : "text-muted hover:bg-hover hover:text-ink"
                 }`}
               >
                 <Icon name="globe" className="h-4 w-4" />
@@ -359,7 +359,7 @@ export function Composer({
         </div>
 
         <p
-          className="mt-2 min-h-4 px-1 text-[11px] text-faint"
+          className="mt-2 min-h-4 px-1 text-[12px] text-faint"
           aria-live="polite"
         >
           {dictation.status === "recording" ? (

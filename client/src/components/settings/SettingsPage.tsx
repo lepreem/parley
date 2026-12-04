@@ -198,7 +198,7 @@ function ModePicker() {
               role="radio"
               aria-checked={chosen}
               onClick={() => setMode(option)}
-              className={`flex items-center justify-center gap-1.5 rounded-md px-4 py-1.5 text-[13px] font-medium transition-colors ${
+              className={`flex items-center justify-center gap-1.5 rounded-md px-4 py-1.5 text-[14px] font-medium transition-colors ${
                 chosen
                   ? "bg-signal-tint text-signal-ink"
                   : "text-muted hover:text-ink"

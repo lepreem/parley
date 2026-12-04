@@ -34,7 +34,7 @@ export function ReplySources({ sources }: { sources: MessageSource[] }) {
                   target="_blank"
                   rel="noreferrer noopener"
                   title={source.title}
-                  className="flex max-w-[16rem] items-center gap-1 rounded-md border border-line px-2 py-1 text-xs text-muted transition-colors hover:bg-sunk hover:text-ink"
+                  className="flex max-w-[16rem] items-center gap-1 rounded-md border border-line px-2 py-1 text-xs text-muted transition-colors hover:bg-hover hover:text-ink"
                 >
                   <Icon name="link" className="h-3 w-3 shrink-0" />
                   <span className="truncate">{siteOf(source.url)}</span>

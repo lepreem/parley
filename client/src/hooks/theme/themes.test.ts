@@ -43,9 +43,12 @@ const FLOORS: [text: string, on: string, floor: number][] = [
   ["text", "canvas", 7],
   ["text", "surface", 7],
   ["text", "sunk", 7],
+  ["text", "rail", 7],
   ["text-muted", "canvas", 4.5],
   ["text-muted", "surface", 4.5],
   ["text-muted", "sunk", 4.5],
+  ["text-muted", "rail", 4.5],
+  ["text-faint", "rail", 3],
   ["text-faint", "surface", 3],
   ["signal-ink", "canvas", 4.5],
   ["signal-ink", "surface", 4.5],
@@ -72,7 +75,14 @@ const ACCENT = [
  * none. Text is never among them: it stays the shared neutrals in every
  * palette.
  */
-const SURFACES = ["--canvas", "--line", "--line-strong", "--sunk", "--surface"];
+const SURFACES = [
+  "--canvas",
+  "--line",
+  "--line-strong",
+  "--rail",
+  "--sunk",
+  "--surface",
+];
 
 const SELECTORS = {
   light: (match: string) => `[data-theme${match}]`,

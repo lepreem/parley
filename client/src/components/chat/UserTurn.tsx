@@ -61,7 +61,7 @@ function TurnEditor({
         onKeyDown={handleKeyDown}
         aria-label="Edit message"
         rows={1}
-        className="block max-h-60 w-full resize-none bg-transparent text-[0.9375rem] leading-relaxed outline-none"
+        className="block max-h-60 w-full resize-none bg-transparent text-[1.0625rem] leading-relaxed outline-none"
       />
       <div className="mt-3 flex items-center justify-end gap-2">
         <span className="mr-auto text-xs text-faint">
@@ -154,7 +154,7 @@ export function UserTurn({
             onCancel={() => setEditing(false)}
           />
         ) : (
-          <p className="whitespace-pre-wrap text-[0.9375rem] leading-relaxed">
+          <p className="whitespace-pre-wrap text-[1.0625rem] leading-relaxed">
             {content}
           </p>
         )}

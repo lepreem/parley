@@ -19,9 +19,9 @@ export function YoutubeOffer({
   return (
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-signal/40 bg-signal-tint px-3 py-2">
       <Icon name="link" className="h-4 w-4 shrink-0 text-signal-ink" />
-      <p className="min-w-0 flex-1 text-[13px] text-ink">
+      <p className="min-w-0 flex-1 text-[14px] text-ink">
         That's a YouTube link —{" "}
-        <span className="font-mono text-[11px] text-muted">
+        <span className="font-mono text-[12px] text-muted">
           {youtubeLabel(url)}
         </span>
         . Transcribe it and attach the transcript?

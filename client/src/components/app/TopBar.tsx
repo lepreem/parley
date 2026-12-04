@@ -57,7 +57,7 @@ export function TopBar() {
         type="button"
         onClick={() => setSidebarOpen(true)}
         aria-label="Open menu"
-        className="rounded-lg p-2 text-muted transition-colors hover:bg-sunk hover:text-ink md:hidden"
+        className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink md:hidden"
       >
         <Icon name="panelLeft" className="h-5 w-5" />
       </button>

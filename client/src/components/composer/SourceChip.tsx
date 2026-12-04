@@ -59,12 +59,12 @@ export function SourceChip({
           name={kindIcons[source.kind]}
           className="h-3.5 w-3.5 shrink-0 text-faint"
         />
-        <span className="truncate font-mono text-[11px] text-ink">
+        <span className="truncate font-mono text-[12px] text-ink">
           {source.name}
         </span>
       </span>
       <span
-        className={`mt-0.5 block truncate text-left text-[11px] ${failed ? "text-live" : "text-faint"}`}
+        className={`mt-0.5 block truncate text-left text-[12px] ${failed ? "text-live" : "text-faint"}`}
       >
         {failed ? (source.error ?? "failed") : sourceStatusLabel(source)}
       </span>
@@ -127,7 +127,7 @@ export function SourceChip({
         type="button"
         onClick={onRemove}
         aria-label={`Remove ${source.name}`}
-        className="shrink-0 rounded-md p-1 text-faint transition-colors hover:bg-sunk hover:text-ink"
+        className="shrink-0 rounded-md p-1 text-faint transition-colors hover:bg-hover hover:text-ink"
       >
         <Icon name="close" className="h-3.5 w-3.5" />
       </button>

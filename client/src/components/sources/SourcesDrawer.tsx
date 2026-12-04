@@ -88,7 +88,7 @@ export function SourcesDrawer() {
             type="button"
             onClick={() => setSourcesOpen(false)}
             aria-label="Close sources"
-            className="rounded-lg p-2 text-muted transition-colors hover:bg-sunk hover:text-ink"
+            className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink"
           >
             <Icon name="close" className="h-5 w-5" />
           </button>
@@ -114,10 +114,10 @@ export function SourcesDrawer() {
                 type="button"
                 onClick={() => setStatus(filter.status)}
                 aria-pressed={status === filter.status}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors ${
                   status === filter.status
                     ? "bg-signal-tint text-signal-ink"
-                    : "text-muted hover:bg-sunk hover:text-ink"
+                    : "text-muted hover:bg-hover hover:text-ink"
                 }`}
               >
                 {filter.label}

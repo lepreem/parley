@@ -62,7 +62,7 @@ export function ProjectList({
               ? `You can have ${MAX_PROJECTS} projects. Delete one to make another.`
               : "New project"
           }
-          className="rounded-md p-1 text-faint transition-colors hover:bg-surface hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"
+          className="rounded-md p-1 text-faint transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"
         >
           <Icon name="plus" className="h-4 w-4" />
         </button>
@@ -99,7 +99,7 @@ export function ProjectList({
               className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors ${
                 project.id === activeProjectId
                   ? "bg-surface text-ink shadow-[inset_0_0_0_1px_var(--line)]"
-                  : "text-muted hover:bg-surface/70 hover:text-ink"
+                  : "text-muted hover:bg-hover hover:text-ink"
               }`}
             >
               <Icon name="folder" className="h-4 w-4 shrink-0" />

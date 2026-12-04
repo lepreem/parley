@@ -39,7 +39,7 @@ export function PhoneAccessButton() {
     <button
       type="button"
       onClick={() => void desktop.openPhoneAccess()}
-      className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-muted transition-colors hover:bg-surface hover:text-ink"
+      className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-muted transition-colors hover:bg-hover hover:text-ink"
     >
       <Icon name="phone" className="h-4 w-4" />
       {LABELS[summary]}

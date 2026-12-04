@@ -44,7 +44,7 @@ export function TurnSources({
               name={sourceIcons[transcript.source] ?? "waveform"}
               className="h-3.5 w-3.5 shrink-0 text-faint"
             />
-            <span className="truncate font-mono text-[11px] text-muted">
+            <span className="truncate font-mono text-[12px] text-muted">
               {transcript.fileName}
             </span>
           </button>

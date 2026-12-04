@@ -59,7 +59,7 @@ export function AttachMenu({
         onClick={() => setOpen((current) => !current)}
         aria-label="Add a source"
         aria-expanded={open}
-        className="rounded-lg p-2 text-muted transition-colors hover:bg-sunk hover:text-ink"
+        className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink"
       >
         <Icon name="plus" className="h-5 w-5" />
       </button>
@@ -72,7 +72,7 @@ export function AttachMenu({
           <button
             type="button"
             onClick={() => imageInputRef.current?.click()}
-            className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-sunk"
+            className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-hover"
           >
             <Icon name="image" className="h-4 w-4 text-muted" />
             Photos
@@ -80,7 +80,7 @@ export function AttachMenu({
           <button
             type="button"
             onClick={() => mediaInputRef.current?.click()}
-            className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-sunk"
+            className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-hover"
           >
             <Icon name="waveform" className="h-4 w-4 text-muted" />
             Audio or video
@@ -91,7 +91,7 @@ export function AttachMenu({
               setOpen(false);
               onBrowseSources();
             }}
-            className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-sunk"
+            className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-hover"
           >
             <Icon name="library" className="h-4 w-4 text-muted" />
             Browse sources…
@@ -108,14 +108,14 @@ export function AttachMenu({
               />
               <span>
                 Use YouTube captions when a video has them
-                <span className="block text-[11px] leading-snug text-faint">
+                <span className="block text-[12px] leading-snug text-faint">
                   {captionsRequired
                     ? "Always on for now: Parley can only use a video's captions. For one without captions, upload its audio or video file."
                     : "Instant, but rougher than transcribing."}
                 </span>
               </span>
             </label>
-            <p className="pt-1.5 text-[11px] leading-snug text-faint">
+            <p className="pt-1.5 text-[12px] leading-snug text-faint">
               Applies to sources you add from now on.
             </p>
           </div>

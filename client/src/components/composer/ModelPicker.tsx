@@ -105,7 +105,7 @@ function PriceTier({ pricing }: { pricing: ModelPricing | null }) {
     return (
       <span
         title={exact}
-        className="shrink-0 font-mono text-[10px] text-signal-ink"
+        className="shrink-0 font-mono text-[11px] text-signal-ink"
       >
         free
       </span>
@@ -115,7 +115,7 @@ function PriceTier({ pricing }: { pricing: ModelPricing | null }) {
     <span
       title={exact}
       aria-label={`Price: ${exact}`}
-      className="shrink-0 font-mono text-[11px] tracking-tight"
+      className="shrink-0 font-mono text-[12px] tracking-tight"
     >
       <span aria-hidden className="text-muted">
         {"$".repeat(tier.dollars)}
@@ -268,7 +268,7 @@ export function ModelPicker({
 
   if (error) {
     return (
-      <span className="flex items-center gap-1.5 text-[11px] text-live">
+      <span className="flex items-center gap-1.5 text-[12px] text-live">
         <Icon name="alert" className="h-3.5 w-3.5" />
         {error}
       </span>
@@ -288,14 +288,14 @@ export function ModelPicker({
           setOpen(false);
           setSearch("");
         }}
-        className="flex w-full items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-sunk"
+        className="flex w-full items-start gap-3 px-3 py-2 text-left transition-colors hover:bg-hover"
       >
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm text-ink">{entry.name}</span>
             <PriceTier pricing={entry.model.pricing} />
           </span>
-          <span className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-faint">
+          <span className="mt-0.5 flex items-center gap-2 font-mono text-[11px] text-faint">
             <span className="truncate">{entry.id}</span>
             {limit && <span className="shrink-0">· {limit}</span>}
             {released && <span className="shrink-0">· {released}</span>}
@@ -303,7 +303,7 @@ export function ModelPicker({
           {entry.archived && (
             <span
               title={entry.archived.title}
-              className="mt-0.5 block truncate text-[11px] text-faint"
+              className="mt-0.5 block truncate text-[12px] text-faint"
             >
               {entry.archived.text}
             </span>
@@ -331,7 +331,7 @@ export function ModelPicker({
         disabled={loading}
         aria-label="Choose the chat model"
         aria-expanded={open}
-        className="flex max-w-[15rem] items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] text-muted transition-colors hover:bg-sunk hover:text-ink disabled:opacity-40"
+        className="flex max-w-[15rem] items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
       >
         <span className="truncate">
           {loading ? "loading models…" : (selected?.name ?? "no model")}
@@ -355,13 +355,13 @@ export function ModelPicker({
               aria-label="Search models"
               className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
             />
-            <span className="shrink-0 font-mono text-[10px] text-faint">
+            <span className="shrink-0 font-mono text-[11px] text-faint">
               {matches.length}
             </span>
           </div>
 
           {excluded > 0 && (
-            <p className="shrink-0 border-b border-line bg-signal-tint px-3 py-1.5 text-[11px] text-signal-ink">
+            <p className="shrink-0 border-b border-line bg-signal-tint px-3 py-1.5 text-[12px] text-signal-ink">
               {requirements.image
                 ? `${excluded} models hidden — this conversation carries an image`
                 : `${excluded} models hidden — this conversation is too long for them`}
@@ -373,14 +373,14 @@ export function ModelPicker({
               <button
                 type="button"
                 onClick={() => setProvider(null)}
-                className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-[12px] transition-colors ${
+                className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] transition-colors ${
                   provider === null
                     ? "bg-signal-tint text-signal-ink"
-                    : "text-muted hover:bg-sunk hover:text-ink"
+                    : "text-muted hover:bg-hover hover:text-ink"
                 }`}
               >
                 <span className="truncate">All</span>
-                <span className="font-mono text-[10px]">{currentCount}</span>
+                <span className="font-mono text-[11px]">{currentCount}</span>
               </button>
               {providers.map((item) => (
                 <button
@@ -388,14 +388,14 @@ export function ModelPicker({
                   type="button"
                   onClick={() => setProvider(item.label)}
                   title={item.label}
-                  className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-[12px] transition-colors ${
+                  className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] transition-colors ${
                     provider === item.label
                       ? "bg-signal-tint text-signal-ink"
-                      : "text-muted hover:bg-sunk hover:text-ink"
+                      : "text-muted hover:bg-hover hover:text-ink"
                   }`}
                 >
                   <span className="truncate">{item.label}</span>
-                  <span className="font-mono text-[10px]">{item.count}</span>
+                  <span className="font-mono text-[11px]">{item.count}</span>
                 </button>
               ))}
             </div>
@@ -418,7 +418,7 @@ export function ModelPicker({
                           type="button"
                           onClick={() => toggleArchived(group.label)}
                           aria-expanded={unfolded.has(group.label)}
-                          className="flex w-full items-center gap-1 px-3 py-1.5 text-left text-[11px] text-faint transition-colors hover:text-ink"
+                          className="flex w-full items-center gap-1 px-3 py-1.5 text-left text-[12px] text-faint transition-colors hover:text-ink"
                         >
                           <Icon
                             name="chevronDown"

@@ -205,7 +205,7 @@ export function AssistantTurn({
             </button>
           )}
           {modelName && (
-            <span className="font-mono text-[11px] text-faint opacity-0 pointer-coarse:opacity-100 transition-opacity group-hover/turn:opacity-100">
+            <span className="font-mono text-[12px] text-faint opacity-0 pointer-coarse:opacity-100 transition-opacity group-hover/turn:opacity-100">
               {modelName}
             </span>
           )}
