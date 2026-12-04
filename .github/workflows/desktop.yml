@@ -35,7 +35,8 @@ jobs:
       matrix:
         runner:
           - macos-15 # Apple silicon
-          - macos-15-intel
+          # No Intel Mac build for now: its smoke test keeps hanging while it
+          # transcribes, and nobody has found why.
           - windows-2025
           - ubuntu-24.04
           - ubuntu-24.04-arm

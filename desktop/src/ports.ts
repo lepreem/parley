@@ -6,6 +6,8 @@ import { createServer } from "node:net";
  * be taken.
  */
 export const PREFERRED_PORT = 47821;
+/** What `tailscale serve` is pointed at, apart from what this machine uses. */
+export const PREFERRED_PHONE_PORT = 47822;
 
 /** Listens on `port`, 0 for any free one, and gives back what it got. */
 function tryPort(port: number): Promise<number | undefined> {

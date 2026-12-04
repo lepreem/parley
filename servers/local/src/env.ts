@@ -26,6 +26,11 @@ export const baseEnvSchema = z.object({
 export const apiEnvSchema = baseEnvSchema.extend({
   PORT: z.coerce.number().int().positive().default(3002),
   /**
+   * Where the desktop app points `tailscale serve`. Only the Tailscale account
+   * that turned phone access on is answered here. Unset outside the app.
+   */
+  PHONE_PORT: z.coerce.number().int().positive().optional(),
+  /**
    * The built client, which the API serves when it's there. Relative to the
    * working directory, like the migrations.
    */

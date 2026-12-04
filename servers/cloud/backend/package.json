@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@deepgram/sdk": "^5.7.0",
-    "@hono/node-server": "1.19.17",
+    "@hono/node-server": "1.19.19",
     "@openrouter/sdk": "^1.2.38",
     "@parley/contract": "*",
     "@parley/server-kit": "*",
@@ -30,7 +30,7 @@
     "amqplib": "1.0.3",
     "dotenv": "17.3.1",
     "drizzle-orm": "0.45.2",
-    "hono": "4.13.13",
+    "hono": "4.13.19",
     "hono-rate-limiter": "0.5.3",
     "jose": "6.2.12",
     "postgres": "^3.4.9",

@@ -140,3 +140,20 @@ and the database pool. What's left:
 
 - The contract's `ChatMessage.attachments` holds only images; rename it
   `imageAttachments`.
+
+## Desktop: no Intel Mac build
+
+Left out on 2026-12-03. The Intel Mac smoke test (`macos-15-intel` in
+`.github/workflows/desktop.yml`, `desktop/scripts/smoke.mts`) opens the app,
+then transcribing its test clip never finishes and it hits the 30-minute limit.
+That happened on 2026-11-04, 11-19 and 11-29, and twice in a row on 12-03
+(run 47110343347, commit c5b0f1c4), while other runs pass in one to four
+minutes. Nobody has found why: it could be GitHub's Intel machines or a real
+hang in Whisper on Intel. To bring it back:
+
+1. Find the cause. A start: the job's server log, which the smoke test prints
+   when it fails, and whether Whisper loads its CPU build on that machine.
+2. Put `macos-15-intel` back in the workflow, `"x64"` back in `assetFor`
+   (`desktop/src/updates.ts`), the Intel link on the download page
+   (`client/src/components/auth/DownloadPage.tsx`, and its "no Intel" step), and
+   the `x86_64` case in `client/public/install.sh`.

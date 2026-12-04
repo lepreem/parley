@@ -128,9 +128,8 @@ export function assetFor(
   arch: string,
   appImage: boolean,
 ): string | undefined {
-  if (platform === "darwin" && ["arm64", "x64"].includes(arch)) {
-    return `Parley-mac-${arch}.dmg`;
-  }
+  // Intel Macs have no build for now; see desktop.yml.
+  if (platform === "darwin" && arch === "arm64") return "Parley-mac-arm64.dmg";
   if (platform === "win32" && arch === "x64") return "Parley-windows-x64.exe";
   if (platform === "linux") {
     const names: Record<string, [string, string]> = {

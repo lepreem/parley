@@ -74,6 +74,7 @@ describe("signedRelease", () => {
 describe("assetFor", () => {
   it("names the build electron-builder makes for this computer", () => {
     expect(assetFor("darwin", "arm64", false)).toBe("Parley-mac-arm64.dmg");
+    expect(assetFor("darwin", "x64", false)).toBeUndefined();
     expect(assetFor("win32", "x64", false)).toBe("Parley-windows-x64.exe");
     expect(assetFor("linux", "x64", true)).toBe("Parley-linux-x86_64.AppImage");
     expect(assetFor("linux", "x64", false)).toBe("Parley-linux-amd64.deb");

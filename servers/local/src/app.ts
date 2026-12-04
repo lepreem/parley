@@ -12,7 +12,7 @@ import { uploadRouter } from "./routes/upload.router";
 import { modelsRouter } from "./routes/models.router";
 import { conversationsRouter } from "./routes/conversations.router";
 import { speechRouter } from "./routes/speech.router";
-import { isAllowedOrigin, isAllowedRequest } from "./allowedHosts";
+import { isAllowedOrigin } from "./allowedHosts";
 import { EVERYONE, eventHub } from "./sse/hub";
 
 import { verifyApiServices } from "./startup";
@@ -20,16 +20,8 @@ import { verifyApiServices } from "./startup";
 export async function createApp() {
   const env = getApiEnv();
   const app = new Hono();
-  // A site can reach the API through DNS rebinding: its own name, pointed at
-  // 127.0.0.1. The request still carries that name as its Host, so anything
-  // not addressed to this machine is refused.
-  app.use("*", async (c, next) => {
-    const hostname = new URL(c.req.url).hostname;
-    if (!isAllowedRequest(hostname, c.req.header("tailscale-user-login"))) {
-      return c.json({ message: "Forbidden" }, 403);
-    }
-    await next();
-  });
+  // Who may ask at all is decided before a request gets here: see
+  // forThisMachine and forPhone.
   // A page from another origin may call the API only if it's one the app
   // trusts: this machine's, which is Vite in development. Any other site's
   // JSON or DELETE is refused at the preflight. There are no cookies, so

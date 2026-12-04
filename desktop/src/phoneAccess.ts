@@ -59,7 +59,7 @@ export class PhoneAccess {
     return this.state;
   }
 
-  /** The server's port once it's up, or undefined when it has gone. */
+  /** The server's phone port once it's up, or undefined when it has gone. */
   serverChanged(port: number | undefined): void {
     this.port = port;
     // Its replacement knows nothing of what this one was told.

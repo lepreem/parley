@@ -24,32 +24,62 @@ export function receivePhoneAccess(message: unknown): void {
   phoneAccess = hostname && login ? { hostname, login } : undefined;
 }
 
-/**
- * Whether a hostname is one the app answers to: this machine's, or one
- * listed in ALLOWED_HOSTS, like the Tailscale name a phone reaches it by.
- */
+/** Answers a request, like a Hono app's own `fetch`. */
+type Fetch = (request: Request, env?: object) => Response | Promise<Response>;
+
 function isAllowedHostname(hostname: string): boolean {
   return (
     LOOPBACK_HOSTNAMES.has(hostname) ||
-    getApiEnv().ALLOWED_HOSTS.includes(hostname) ||
-    phoneAccess?.hostname === hostname
+    getApiEnv().ALLOWED_HOSTS.includes(hostname)
+  );
+}
+
+function forbidden(): Response {
+  return Response.json({ message: "Forbidden" }, { status: 403 });
+}
+
+/**
+ * Whether the request is the account that turned phone access on, asking under
+ * the name it was turned on for. Tailscale replaces whatever login a request
+ * claims with the real one, and sends none for traffic from outside the
+ * tailnet. A page under any other name has no business here, the phone's own
+ * localhost included, so an Origin has to be the app's.
+ */
+function isFromPhone(request: Request): boolean {
+  if (!phoneAccess) return false;
+  const { hostname, login } = phoneAccess;
+  const origin = request.headers.get("origin");
+  return (
+    new URL(request.url).hostname === hostname &&
+    request.headers.get("tailscale-user-login") === login &&
+    (origin === null || origin === `https://${hostname}`)
   );
 }
 
 /**
- * Whether a request may be answered. Under the desktop app's phone access name
- * it must also come from the account that turned it on, since a tailnet can
- * hold other people's devices. Tailscale replaces whatever login the request
- * claims with the real one, and sends none for traffic from outside the tailnet.
+ * The app as this machine gets it. A site can reach the API through DNS
+ * rebinding: its own name, pointed at 127.0.0.1. The request still carries that
+ * name as its Host, so anything not addressed to this machine is refused.
+ *
+ * Both this and `forPhone` wrap the app rather than being middleware in it, so
+ * no path the router reads oddly gets past them.
  */
-export function isAllowedRequest(
-  hostname: string,
-  tailscaleLogin: string | undefined,
-): boolean {
-  if (phoneAccess?.hostname === hostname) {
-    return tailscaleLogin === phoneAccess.login;
-  }
-  return isAllowedHostname(hostname);
+export function forThisMachine(app: { fetch: Fetch }): Fetch {
+  return (request, env) =>
+    isAllowedHostname(new URL(request.url).hostname)
+      ? app.fetch(request, env)
+      : forbidden();
+}
+
+/**
+ * The app as the desktop app's phone access gets it, on a port of its own that
+ * `tailscale serve` is pointed at. Which port a request came in on is what makes
+ * it a phone's. Its Host can't: Tailscale passes on whatever the caller sent, so
+ * someone else on the tailnet could say "localhost".
+ */
+export function forPhone(app: { fetch: Fetch }): Fetch {
+  return (request, env) =>
+    isFromPhone(request) ? app.fetch(request, env) : forbidden();
 }
 
 /**
@@ -61,7 +91,8 @@ export function isAllowedRequest(
 export function isAllowedOrigin(origin: string | undefined): boolean {
   if (!origin) return false;
   try {
-    return isAllowedHostname(new URL(origin).hostname);
+    const { hostname } = new URL(origin);
+    return isAllowedHostname(hostname) || phoneAccess?.hostname === hostname;
   } catch {
     return false;
   }

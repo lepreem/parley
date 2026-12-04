@@ -262,7 +262,7 @@ async function takeNextSteps() {
       searchPath,
     });
     server = running;
-    phoneAccess.serverChanged(running.port);
+    phoneAccess.serverChanged(running.phonePort);
     void running.exited.then(() => {
       server = undefined;
       phoneAccess.serverChanged(undefined);
