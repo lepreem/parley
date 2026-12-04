@@ -294,14 +294,20 @@ describe("GET /auth/callback", () => {
         new RegExp(`^${COOKIE_KEYS.session}=workos-access-token;.*Path=/;`),
       ),
     );
-    // Sent only to the endpoint that spends it.
+    // Sent only to the endpoint that spends it, and kept for a week, closed
+    // browser or not, so the next visit can get a new access token.
     expect(cookies).toContainEqual(
       expect.stringMatching(
         new RegExp(
-          `^${COOKIE_KEYS.refresh}=workos-refresh-token;.*Path=/auth/refresh;`,
+          `^${COOKIE_KEYS.refresh}=workos-refresh-token;.*Max-Age=604800;.*Path=/auth/refresh;`,
         ),
       ),
     );
+    // The access token goes when the browser closes.
+    const session = cookies.find((cookie) =>
+      cookie.startsWith(`${COOKIE_KEYS.session}=`),
+    );
+    expect(session).not.toMatch(/Max-Age|Expires/);
   });
 
   // Spent like the code: a second callback can't reuse it.
@@ -398,7 +404,7 @@ describe("POST /auth/refresh", () => {
     expect(cookies).toContainEqual(
       expect.stringMatching(
         new RegExp(
-          `^${COOKIE_KEYS.refresh}=refresh-after-success;.*Path=/auth/refresh;`,
+          `^${COOKIE_KEYS.refresh}=refresh-after-success;.*Max-Age=604800;.*Path=/auth/refresh;`,
         ),
       ),
     );
