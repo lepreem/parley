@@ -44,10 +44,13 @@ export function ConversationRow({
   );
   const [renaming, setRenaming] = useState(false);
   const [draftTitle, setDraftTitle] = useState(conversation.title);
-  const menuRef = useDismissable<HTMLDivElement>(menuOpen, () => {
-    setMenuOpen(false);
-    setChoosingProject(false);
-  });
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(
+    menuOpen,
+    () => {
+      setMenuOpen(false);
+      setChoosingProject(false);
+    },
+  );
   const moveTo = (projectId: string | null) => {
     setMenuOpen(false);
     setChoosingProject(false);
@@ -114,13 +117,14 @@ export function ConversationRow({
         className={`block truncate rounded-lg py-2 pl-3 pr-9 text-sm transition-colors ${
           active
             ? "bg-surface text-ink shadow-[inset_0_0_0_1px_var(--line)]"
-            : "text-muted hover:bg-surface/70 hover:text-ink"
+            : "text-muted hover:bg-hover hover:text-ink"
         }`}
       >
         {conversation.title}
       </Link>
 
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => {
           setChoosingProject(false);
@@ -129,7 +133,7 @@ export function ConversationRow({
         }}
         aria-label={`Actions for ${conversation.title}`}
         aria-expanded={menuOpen}
-        className={`absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-faint transition-opacity hover:bg-sunk hover:text-ink focus-visible:opacity-100 ${
+        className={`absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-faint transition-opacity hover:bg-hover hover:text-ink focus-visible:opacity-100 ${
           menuOpen
             ? "opacity-100"
             : "opacity-0 pointer-coarse:opacity-100 group-hover/row:opacity-100"
@@ -150,7 +154,7 @@ export function ConversationRow({
               key={project.id}
               type="button"
               onClick={() => moveTo(project.id)}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-sunk"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-hover"
             >
               <Icon name="folder" className="h-4 w-4 shrink-0" />
               <span className="truncate">{project.name}</span>
@@ -163,7 +167,7 @@ export function ConversationRow({
             <button
               type="button"
               onClick={() => moveTo(null)}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-sunk hover:text-ink"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <Icon name="close" className="h-4 w-4 shrink-0" />
               Remove from project
@@ -182,7 +186,7 @@ export function ConversationRow({
             <button
               type="button"
               onClick={() => setChoosingProject(true)}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-sunk"
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-hover"
             >
               <Icon name="folder" className="h-4 w-4" />
               Move to project
@@ -195,7 +199,7 @@ export function ConversationRow({
               setDraftTitle(conversation.title);
               setRenaming(true);
             }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-sunk"
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink transition-colors hover:bg-hover"
           >
             <Icon name="pencil" className="h-4 w-4" />
             Rename

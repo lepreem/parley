@@ -74,7 +74,7 @@ function PlatformDownloads({
         ))}
       </div>
       {featured && (
-        <ol className="mt-4 list-decimal space-y-1 pl-5 text-[13px] leading-relaxed text-muted">
+        <ol className="mt-4 list-decimal space-y-1 pl-5 text-[14px] leading-relaxed text-muted">
           {STEPS[platform].map((step) => (
             <li key={step}>{step}</li>
           ))}
@@ -112,7 +112,7 @@ export function DownloadPage() {
           <h1 className="text-3xl font-semibold tracking-tight">
             Parley on your computer
           </h1>
-          <p className="mt-3 text-[15px] leading-relaxed text-muted">
+          <p className="mt-3 text-[16px] leading-relaxed text-muted">
             Chats run on your own Claude Code or Codex and recordings are
             transcribed on your machine, without an account here. If you have
             neither yet, the app sets up Claude Code.
@@ -129,7 +129,7 @@ export function DownloadPage() {
 
         <section className="rounded-2xl border border-line bg-surface p-5 text-left">
           <h2 className="text-sm font-semibold">Or from a terminal</h2>
-          <code className="mt-2 block overflow-x-auto font-mono text-[12px] text-muted">
+          <code className="mt-2 block overflow-x-auto font-mono text-[13px] text-muted">
             {terminal}
           </code>
         </section>

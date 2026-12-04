@@ -25,30 +25,30 @@ function ComposerPreview() {
         <li className="flex items-center gap-2.5 rounded-lg border border-line px-2.5 py-2">
           <Meter state="live" />
           <span>
-            <span className="block font-mono text-[11px]">
+            <span className="block font-mono text-[12px]">
               board-call-oct.m4a
             </span>
-            <span className="block text-[11px] text-faint">transcribing</span>
+            <span className="block text-[12px] text-faint">transcribing</span>
           </span>
         </li>
         <li className="flex items-center gap-2.5 rounded-lg border border-line px-2.5 py-2">
           <Meter state="ready" />
           <span>
-            <span className="block font-mono text-[11px]">
+            <span className="block font-mono text-[12px]">
               Q1 Planning Briefing
             </span>
-            <span className="block text-[11px] text-faint">ready · 42:16</span>
+            <span className="block text-[12px] text-faint">ready · 42:16</span>
           </span>
         </li>
       </ul>
 
-      <p className="px-1 pb-3 text-[15px] text-muted">
+      <p className="px-1 pb-3 text-[16px] text-muted">
         Where do these two disagree?
       </p>
 
       <div className="flex items-center gap-2 px-1">
         <Icon name="plus" className="h-5 w-5 text-faint" />
-        <span className="font-mono text-[11px] text-faint">
+        <span className="font-mono text-[12px] text-faint">
           any-provider/any-model
         </span>
         <span className="flex-1" />
@@ -125,7 +125,7 @@ export function LandingPage() {
               ? "Switch to light mode"
               : "Switch to dark mode"
           }
-          className="rounded-lg p-2 text-muted transition-colors hover:bg-sunk hover:text-ink"
+          className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink"
         >
           <Icon
             name={resolvedMode === "dark" ? "sun" : "moon"}
@@ -141,7 +141,7 @@ export function LandingPage() {
             <br />
             <span className="text-signal-ink">One question.</span>
           </h1>
-          <p className="mx-auto mt-5 max-w-md text-[15px] leading-relaxed text-muted">
+          <p className="mx-auto mt-5 max-w-md text-[16px] leading-relaxed text-muted">
             Drop audio, video or a YouTube link. Each becomes a transcript, and
             one message carries as many as the question needs.
           </p>

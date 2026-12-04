@@ -27,7 +27,9 @@ export function EffortPicker({
   onChange,
 }: EffortPickerProps) {
   const [open, setOpen] = useState(false);
-  const menuRef = useDismissable<HTMLDivElement>(open, () => setOpen(false));
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(open, () =>
+    setOpen(false),
+  );
 
   if (!reasoning) return null;
 
@@ -45,7 +47,7 @@ export function EffortPicker({
         onChange(effort === defaultEffort ? null : effort);
         setOpen(false);
       }}
-      className="flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[12px] text-ink transition-colors hover:bg-sunk"
+      className="flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[13px] text-ink transition-colors hover:bg-hover"
     >
       <span className="truncate">{label}</span>
       {effort === current && (
@@ -57,11 +59,12 @@ export function EffortPicker({
   return (
     <div className="relative">
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => setOpen((isOpen) => !isOpen)}
         aria-label="Choose how hard the model thinks"
         aria-expanded={open}
-        className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] text-muted transition-colors hover:bg-sunk hover:text-ink"
+        className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink"
       >
         <Icon name="gauge" className="h-4 w-4 shrink-0" />
         <span className="truncate">
@@ -85,7 +88,7 @@ export function EffortPicker({
               effort,
             ),
           )}
-          <p className="border-t border-line px-3 pb-1 pt-2 text-[11px] text-faint">
+          <p className="border-t border-line px-3 pb-1 pt-2 text-[12px] text-faint">
             More effort takes longer and uses more.
           </p>
         </div>

@@ -51,9 +51,18 @@ const AUTH_COOKIES = {
 };
 
 /**
- * Sets `caddy_route` to an account's user. No max-age, like the session
- * cookie, so both go when the browser closes.
+ * How long the refresh cookie outlives the last visit. Every refresh sets it
+ * again, so this is how long someone can stay away and come back signed in.
+ * The access token and `caddy_route` have no max-age and go when the browser
+ * closes; the next visit gets both back from this one. Without it the refresh
+ * token went with them, and closing the browser, or a phone dropping a
+ * backgrounded tab, signed the user out. WorkOS's own session length (its
+ * dashboard, Authentication → Sessions) still caps it: a refresh token WorkOS
+ * has ended is refused however long the cookie lasts.
  */
+const REFRESH_COOKIE_SECONDS = 7 * 24 * 60 * 60;
+
+/** Sets `caddy_route` to an account's user. */
 export function setCaddyRouteCookie(c: Context, userId: string): void {
   const { caddyRoute } = AUTH_COOKIES;
   setCookie(c, caddyRoute.name, userId, sessionCookieOptions(caddyRoute.path));
@@ -76,12 +85,10 @@ export function setAuthCookies(
     tokens.accessToken,
     sessionCookieOptions(session.path),
   );
-  setCookie(
-    c,
-    refresh.name,
-    tokens.refreshToken,
-    sessionCookieOptions(refresh.path),
-  );
+  setCookie(c, refresh.name, tokens.refreshToken, {
+    ...sessionCookieOptions(refresh.path),
+    maxAge: REFRESH_COOKIE_SECONDS,
+  });
 }
 
 /**

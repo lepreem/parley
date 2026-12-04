@@ -33,7 +33,7 @@ type Playback =
   | { state: "failed"; message: string };
 
 const buttonClass =
-  "rounded-md border border-line px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:border-signal hover:text-ink";
+  "rounded-md border border-line px-2 py-1 text-[12px] font-medium text-muted transition-colors hover:border-signal hover:text-ink";
 
 function AudioPlayback({
   audioUploadId,
@@ -154,7 +154,7 @@ function AudioPlayback({
       );
       break;
     case "loading":
-      body = <p className="text-[12px] text-faint">Loading audio…</p>;
+      body = <p className="text-[13px] text-faint">Loading audio…</p>;
       break;
     case "ready":
       body = (
@@ -169,7 +169,7 @@ function AudioPlayback({
     case "gone":
       body = (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 text-[12px] text-faint">
+          <p className="min-w-0 flex-1 text-[13px] text-faint">
             The server no longer keeps this audio, and this browser has no copy.
             Pick the original file to play it here.
           </p>
@@ -180,7 +180,7 @@ function AudioPlayback({
     case "mismatch":
       body = (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 text-[12px] text-faint">
+          <p className="min-w-0 flex-1 text-[13px] text-faint">
             {playback.file.name} doesn't look like the file this source came
             from.
           </p>
@@ -198,12 +198,12 @@ function AudioPlayback({
       );
       break;
     case "preparing":
-      body = <p className="text-[12px] text-faint">Preparing audio…</p>;
+      body = <p className="text-[13px] text-faint">Preparing audio…</p>;
       break;
     case "failed":
       body = (
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 text-[12px] text-live">
+          <p className="min-w-0 flex-1 text-[13px] text-live">
             {playback.message}
           </p>
           <button
@@ -255,7 +255,7 @@ function YoutubePlayback({ videoId }: { videoId: string }) {
         href={youtubeWatchUrl(videoId)}
         target="_blank"
         rel="noreferrer"
-        className="text-[11px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
+        className="text-[12px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
       >
         Open on YouTube
       </a>

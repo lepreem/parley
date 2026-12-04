@@ -32,18 +32,21 @@ export function PermissionPicker({
   onChange: (mode: PermissionMode | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const menuRef = useDismissable<HTMLDivElement>(open, () => setOpen(false));
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(open, () =>
+    setOpen(false),
+  );
   const current = OPTIONS.find((option) => option.mode === value) ?? OPTIONS[0];
   const allowsAll = value === "bypassPermissions";
 
   return (
     <div className="relative">
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => setOpen((isOpen) => !isOpen)}
         aria-label="Choose what chats may do without asking"
         aria-expanded={open}
-        className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] transition-colors hover:bg-sunk ${
+        className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] transition-colors hover:bg-hover ${
           allowsAll ? "text-live" : "text-muted hover:text-ink"
         }`}
       >
@@ -65,13 +68,13 @@ export function PermissionPicker({
                 onChange(option.mode);
                 setOpen(false);
               }}
-              className="flex w-full items-start justify-between gap-3 px-3 py-1.5 text-left transition-colors hover:bg-sunk"
+              className="flex w-full items-start justify-between gap-3 px-3 py-1.5 text-left transition-colors hover:bg-hover"
             >
               <span>
-                <span className="block text-[12px] text-ink">
+                <span className="block text-[13px] text-ink">
                   {option.label}
                 </span>
-                <span className="block text-[11px] text-faint">
+                <span className="block text-[12px] text-faint">
                   {option.hint}
                 </span>
               </span>

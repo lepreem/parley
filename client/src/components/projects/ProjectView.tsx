@@ -165,7 +165,7 @@ function ProjectPage({ project }: { project: Project }) {
                 }}
                 aria-label="Rename project"
                 title="Rename project"
-                className="rounded-lg p-2 text-muted transition-colors hover:bg-sunk hover:text-ink"
+                className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink"
               >
                 <Icon name="pencil" className="h-4 w-4" />
               </button>

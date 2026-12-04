@@ -66,7 +66,7 @@ function SectionSwitch() {
   // The hosted site can't reach this computer: it offers the app instead.
   if (!canReachLocalServer) {
     return (
-      <UseThisComputer className="mx-3 mb-3 rounded-lg border border-line bg-surface px-2 py-1.5 text-center text-[12px] font-medium text-muted transition-colors hover:text-ink" />
+      <UseThisComputer className="mx-3 mb-3 rounded-lg border border-line bg-surface px-2 py-1.5 text-center text-[13px] font-medium text-muted transition-colors hover:text-ink" />
     );
   }
 
@@ -85,7 +85,7 @@ function SectionSwitch() {
             role="tab"
             aria-selected={active}
             onClick={() => setSidebarOpen(false)}
-            className={`rounded-md px-2 py-1.5 text-center text-[12px] font-medium transition-colors ${
+            className={`rounded-md px-2 py-1.5 text-center text-[13px] font-medium transition-colors ${
               active
                 ? "bg-signal-tint text-signal-ink"
                 : "text-muted hover:text-ink"
@@ -175,7 +175,7 @@ export function Sidebar() {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[17rem] shrink-0 flex-col border-r border-line bg-sunk transition-transform duration-200 motion-reduce:transition-none md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[17rem] shrink-0 flex-col border-r border-line bg-rail transition-transform duration-200 motion-reduce:transition-none md:static md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -185,7 +185,7 @@ export function Sidebar() {
             type="button"
             onClick={() => setSidebarOpen(false)}
             aria-label="Close menu"
-            className="rounded-md p-1.5 text-muted hover:bg-surface hover:text-ink md:hidden"
+            className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden"
           >
             <Icon name="close" className="h-5 w-5" />
           </button>
@@ -276,7 +276,7 @@ export function Sidebar() {
             // keeps them, so that's what's offered.
             <a
               href={authLoginUrl()}
-              className="block rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-surface"
+              className="block rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-hover"
             >
               <span className="block font-medium text-ink">Sign in</span>
               <span className="block text-xs text-faint">
@@ -288,7 +288,7 @@ export function Sidebar() {
             to={settingsPath(server)}
             onClick={() => setSidebarOpen(false)}
             aria-current={onSettings ? "page" : undefined}
-            className={`group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-surface ${
+            className={`group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-hover ${
               onSettings ? "bg-surface" : ""
             }`}
           >

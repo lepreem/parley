@@ -35,7 +35,7 @@ export function SourceRow({
   onDragChange,
 }: SourceRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useDismissable<HTMLDivElement>(menuOpen, () =>
+  const { menuRef, toggleRef } = useDismissable<HTMLDivElement>(menuOpen, () =>
     setMenuOpen(false),
   );
   const ready = job.status === "completed";
@@ -63,10 +63,10 @@ export function SourceRow({
           onClick={onOpen}
           className="min-w-0 flex-1 text-left"
         >
-          <span className="block truncate font-mono text-[12px] text-ink">
+          <span className="block truncate font-mono text-[13px] text-ink">
             {job.fileName}
           </span>
-          <span className="mt-0.5 block truncate text-[11px] text-faint">
+          <span className="mt-0.5 block truncate text-[12px] text-faint">
             {job.status === "failed"
               ? (job.error ?? "failed")
               : `${job.status} · ${dateFormat.format(new Date(job.createdAt))}`}
@@ -77,18 +77,19 @@ export function SourceRow({
           <button
             type="button"
             onClick={onAttach}
-            className="shrink-0 rounded-md border border-line px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:border-signal hover:text-ink"
+            className="shrink-0 rounded-md border border-line px-2 py-1 text-[12px] font-medium text-muted transition-colors hover:border-signal hover:text-ink"
           >
             Attach
           </button>
         )}
 
         <button
+          ref={toggleRef}
           type="button"
           onClick={() => setMenuOpen((open) => !open)}
           aria-label={`Actions for ${job.fileName}`}
           aria-expanded={menuOpen}
-          className="shrink-0 rounded-md p-1 text-faint transition-colors hover:bg-sunk hover:text-ink"
+          className="shrink-0 rounded-md p-1 text-faint transition-colors hover:bg-hover hover:text-ink"
         >
           <Icon name="more" className="h-4 w-4" />
         </button>

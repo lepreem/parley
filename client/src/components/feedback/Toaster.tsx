@@ -31,7 +31,7 @@ export function Toaster() {
             name={kindIcons[toast.kind]}
             className={`mt-0.5 h-4 w-4 shrink-0 ${kindColors[toast.kind]}`}
           />
-          <p className="flex-1 text-[13px] leading-snug">{toast.message}</p>
+          <p className="flex-1 text-[14px] leading-snug">{toast.message}</p>
           <button
             type="button"
             onClick={() => dismiss(toast.id)}

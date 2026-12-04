@@ -64,7 +64,7 @@ function TranscriptBody({
                 : "live"
           }
         />
-        <span className="text-[11px] text-faint">
+        <span className="text-[12px] text-faint">
           {ready
             ? job.durationSeconds != null
               ? formatLength(job.durationSeconds)
@@ -78,7 +78,7 @@ function TranscriptBody({
               <button
                 type="button"
                 onClick={attach}
-                className="rounded-md border border-line px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:border-signal hover:text-ink"
+                className="rounded-md border border-line px-2 py-1 text-[12px] font-medium text-muted transition-colors hover:border-signal hover:text-ink"
               >
                 Attach
               </button>
@@ -87,7 +87,7 @@ function TranscriptBody({
               type="button"
               onClick={() => void copy()}
               aria-label={copied ? "Transcript copied" : "Copy transcript"}
-              className="rounded-md p-1.5 text-muted transition-colors hover:bg-sunk hover:text-ink"
+              className="rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <Icon name={copied ? "check" : "copy"} className="h-3.5 w-3.5" />
             </button>
@@ -100,7 +100,7 @@ function TranscriptBody({
                 )
               }
               aria-label="Download transcript"
-              className="rounded-md p-1.5 text-muted transition-colors hover:bg-sunk hover:text-ink"
+              className="rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <Icon name="download" className="h-3.5 w-3.5" />
             </button>
@@ -116,7 +116,7 @@ function TranscriptBody({
             {job.error ?? "This transcription failed."}
           </p>
         ) : job.transcript ? (
-          <p className="whitespace-pre-wrap font-mono text-[12px] leading-relaxed">
+          <p className="whitespace-pre-wrap font-mono text-[13px] leading-relaxed">
             {job.transcript}
           </p>
         ) : (
@@ -177,7 +177,7 @@ export function SourceDialog() {
         className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
       >
         <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-5">
-          <p className="min-w-0 flex-1 truncate font-mono text-[12px]">
+          <p className="min-w-0 flex-1 truncate font-mono text-[13px]">
             {title}
           </p>
           <button
@@ -185,7 +185,7 @@ export function SourceDialog() {
             type="button"
             onClick={close}
             aria-label="Close"
-            className="rounded-lg p-2 text-muted transition-colors hover:bg-sunk hover:text-ink"
+            className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink"
           >
             <Icon name="close" className="h-4 w-4" />
           </button>

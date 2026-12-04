@@ -13,7 +13,7 @@ export function ServerUnreachable() {
           Start it, and this page picks it up within a few seconds.
         </p>
         {import.meta.env.DEV && (
-          <p className="mt-3 font-mono text-[11px] text-faint">
+          <p className="mt-3 font-mono text-[12px] text-faint">
             bun run dev:local
           </p>
         )}
