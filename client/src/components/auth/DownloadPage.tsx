@@ -9,10 +9,7 @@ type Platform = "mac" | "windows" | "linux";
 type Download = { label: string; file: string };
 
 const DOWNLOADS: Record<Platform, Download[]> = {
-  mac: [
-    { label: "Mac with Apple silicon", file: "Parley-mac-arm64.dmg" },
-    { label: "Mac with Intel", file: "Parley-mac-x64.dmg" },
-  ],
+  mac: [{ label: "Mac with Apple silicon", file: "Parley-mac-arm64.dmg" }],
   windows: [{ label: "Windows", file: "Parley-windows-x64.exe" }],
   linux: [
     { label: "Linux .deb", file: "Parley-linux-amd64.deb" },
@@ -25,6 +22,7 @@ const DOWNLOADS: Record<Platform, Download[]> = {
 /** What installing takes, including the warning an unsigned app gets once. */
 const STEPS: Record<Platform, string[]> = {
   mac: [
+    "Parley needs a Mac with Apple silicon (M1 or later). There's no build for Intel Macs yet.",
     "Open the download and drag Parley to Applications.",
     "Open Parley. macOS says it can't check the app; click Done.",
     "Go to System Settings → Privacy & Security, scroll down and click Open Anyway. You only do this once.",

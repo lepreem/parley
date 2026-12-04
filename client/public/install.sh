@@ -11,7 +11,7 @@ trap 'rm -rf "$TMP"' EXIT
 install_mac() {
   case $(uname -m) in
     arm64) arch=arm64 ;;
-    x86_64) arch=x64 ;;
+    x86_64) echo "Parley has no build for Intel Macs yet." >&2; exit 1 ;;
     *) echo "Parley has no build for this Mac." >&2; exit 1 ;;
   esac
   echo "Downloading Parley..."
