@@ -178,14 +178,14 @@ export function AssistantTurn({
       {sources && sources.length > 0 && <ReplySources sources={sources} />}
 
       {!streaming && content.length > 0 && (
-        <div className="mt-2 flex h-7 items-center gap-3">
+        <div className="mt-2 flex h-7 items-center gap-3 pointer-coarse:h-9">
           {stopped && (
             <span className="px-1.5 text-xs text-faint">Stopped</span>
           )}
           <button
             type="button"
             onClick={() => void copy()}
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/turn:opacity-100"
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 pointer-coarse:px-2.5 pointer-coarse:py-2 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/turn:opacity-100"
           >
             <Icon name={copied ? "check" : "copy"} className="h-3.5 w-3.5" />
             <span className="text-xs">{copied ? "Copied" : "Copy"}</span>
@@ -195,7 +195,7 @@ export function AssistantTurn({
               type="button"
               onClick={() => setStatsOpen((open) => !open)}
               aria-expanded={statsOpen}
-              className={`flex items-center gap-1 rounded-md px-1.5 py-1 text-muted transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/turn:opacity-100 pointer-coarse:opacity-100 ${statsOpen ? "opacity-100" : "opacity-0"}`}
+              className={`flex items-center gap-1 rounded-md px-1.5 py-1 pointer-coarse:px-2.5 pointer-coarse:py-2 text-muted transition-opacity hover:text-ink focus-visible:opacity-100 group-hover/turn:opacity-100 pointer-coarse:opacity-100 ${statsOpen ? "opacity-100" : "opacity-0"}`}
             >
               <span className="text-xs">Stats for nerds</span>
               <Icon

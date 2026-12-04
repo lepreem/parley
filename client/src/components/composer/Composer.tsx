@@ -22,6 +22,7 @@ import { PermissionPicker } from "./PermissionPicker";
 import type { PermissionMode } from "../../api/toolApprovals";
 import { insertSpoken } from "./insertSpoken";
 import { ModelPicker } from "./ModelPicker";
+import { isTouchScreen } from "../../lib/pointer";
 import { SourceChip } from "./SourceChip";
 import { canDictate, useDictation } from "./useDictation";
 import { YoutubeOffer } from "./YoutubeOffer";
@@ -152,7 +153,7 @@ export function Composer({
       : null;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (event.key === "Enter" && !event.shiftKey && !isTouchScreen()) {
       event.preventDefault();
       if (canSendNow) onSend();
     }
@@ -202,7 +203,7 @@ export function Composer({
           </ul>
         )}
 
-        <div className="rounded-2xl border border-line bg-surface shadow-lg shadow-black/10 transition-colors focus-within:border-line-strong">
+        <div className="relative rounded-2xl border border-line bg-surface shadow-lg shadow-black/10 transition-colors focus-within:border-line-strong">
           <label htmlFor="composer" className="sr-only">
             Message
           </label>
@@ -261,7 +262,7 @@ export function Composer({
                     ? "Web is on: the model can search and read pages"
                     : "Web is off"
                 }
-                className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
                   webSearch
                     ? "bg-signal-tint text-signal-ink"
                     : "text-muted hover:bg-hover hover:text-ink"
@@ -279,14 +280,14 @@ export function Composer({
             <span className="flex-1" />
             {dictation.status === "recording" && (
               <>
-                <span className="font-mono text-xs tabular-nums text-muted">
+                <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
                   {clockTime(dictation.seconds)}
                 </span>
                 <button
                   type="button"
                   onClick={reset}
                   aria-label="Discard the recording"
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-muted transition-colors hover:text-ink"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:text-ink"
                 >
                   <Icon name="close" className="h-4 w-4" />
                 </button>
@@ -307,7 +308,7 @@ export function Composer({
                       : "Dictate a message"
                 }
                 aria-pressed={dictation.status === "recording"}
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
                   dictation.status === "recording"
                     ? "bg-signal text-on-signal hover:bg-signal-strong"
                     : "text-muted hover:text-ink"
@@ -332,7 +333,7 @@ export function Composer({
                       ? "Stop the reply"
                       : "Waiting for the reply"
                 }
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-signal text-on-signal transition-colors hover:bg-signal-strong disabled:hover:bg-signal"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal text-on-signal transition-colors hover:bg-signal-strong disabled:hover:bg-signal"
               >
                 {onStop && !stopping ? (
                   <Icon name="stop" className="h-4 w-4" />
@@ -346,7 +347,7 @@ export function Composer({
                 onClick={onSend}
                 disabled={!canSendNow}
                 aria-label="Send message"
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
                   canSendNow
                     ? "bg-signal text-on-signal hover:bg-signal-strong"
                     : "bg-line text-faint"
@@ -387,7 +388,10 @@ export function Composer({
               </button>
             </>
           ) : (
-            (blockedReason ?? "Enter sends · Shift+Enter for a new line")
+            (blockedReason ??
+            (isTouchScreen()
+              ? null
+              : "Enter sends · Shift+Enter for a new line"))
           )}
         </p>
       </div>

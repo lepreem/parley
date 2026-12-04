@@ -39,7 +39,9 @@ export function PermissionPicker({
   const allowsAll = value === "bypassPermissions";
 
   return (
-    <div className="relative">
+    // On a phone the menu hangs from the composer, so it can't run off the
+    // right edge.
+    <div className="shrink-0 sm:relative">
       <button
         ref={toggleRef}
         type="button"
@@ -58,7 +60,7 @@ export function PermissionPicker({
       {open && (
         <div
           ref={menuRef}
-          className="absolute bottom-10 left-0 z-30 w-64 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl"
+          className="absolute bottom-full left-0 z-30 mb-2 sm:bottom-10 sm:mb-0 w-64 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl"
         >
           {OPTIONS.map((option) => (
             <button

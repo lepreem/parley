@@ -62,7 +62,7 @@ export function ProjectList({
               ? `You can have ${MAX_PROJECTS} projects. Delete one to make another.`
               : "New project"
           }
-          className="rounded-md p-1 text-faint transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent"
+          className="rounded-md p-1 text-faint transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 pointer-coarse:p-2 disabled:hover:bg-transparent"
         >
           <Icon name="plus" className="h-4 w-4" />
         </button>
@@ -82,7 +82,7 @@ export function ProjectList({
                 if (event.key === "Escape") stopNaming();
               }}
               aria-label="Project name"
-              className="w-full rounded-lg border border-signal bg-surface px-2.5 py-2 text-sm outline-none"
+              className="w-full rounded-lg border border-signal bg-surface px-2.5 py-2 text-sm outline-none pointer-coarse:text-[16px]"
             />
           </form>
         )}

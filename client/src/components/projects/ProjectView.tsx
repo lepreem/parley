@@ -207,7 +207,7 @@ function ProjectPage({ project }: { project: Project }) {
             onChange={(event) => setDraftInstructions(event.target.value)}
             rows={7}
             placeholder="e.g. I'm studying for an exam. Explain things simply and quiz me at the end."
-            className="block w-full resize-y rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-faint focus:border-signal"
+            className="block w-full resize-y rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-ink pointer-coarse:text-[16px] outline-none transition-colors placeholder:text-faint focus:border-signal"
           />
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs text-faint">

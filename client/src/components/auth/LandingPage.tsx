@@ -19,7 +19,7 @@ function ComposerPreview() {
   return (
     <div
       aria-hidden="true"
-      className="w-full max-w-[34rem] rounded-2xl border border-line bg-surface p-3 shadow-sm"
+      className="w-full max-w-[34rem] rounded-2xl border border-line bg-surface p-3 text-left shadow-sm"
     >
       <ul className="mb-3 flex flex-wrap gap-2">
         <li className="flex items-center gap-2.5 rounded-lg border border-line px-2.5 py-2">

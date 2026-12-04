@@ -9,6 +9,7 @@ import {
   type ModelPricing,
 } from "../../api/models";
 import { fuzzyScoreAny } from "../../lib/fuzzy";
+import { isTouchScreen } from "../../lib/pointer";
 import { Icon } from "../ui/Icon";
 import { useDismissable } from "../ui/useDismissable";
 
@@ -323,7 +324,9 @@ export function ModelPicker({
   };
 
   return (
-    <div className="relative">
+    // On a phone the menu hangs from the whole composer, which is as wide as
+    // the screen allows, rather than from this button partway along it.
+    <div className="min-w-0 sm:relative">
       <button
         ref={toggleRef}
         type="button"
@@ -331,7 +334,7 @@ export function ModelPicker({
         disabled={loading}
         aria-label="Choose the chat model"
         aria-expanded={open}
-        className="flex max-w-[15rem] items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
+        className="flex max-w-[min(15rem,100%)] items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
       >
         <span className="truncate">
           {loading ? "loading models…" : (selected?.name ?? "no model")}
@@ -342,18 +345,19 @@ export function ModelPicker({
       {open && (
         <div
           ref={menuRef}
-          className="absolute bottom-10 left-0 z-30 flex h-[26rem] w-[34rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
+          className="absolute bottom-full left-0 z-30 mb-2 flex h-[26rem] max-h-[60dvh] w-full flex-col sm:bottom-10 sm:mb-0 sm:w-[34rem] sm:max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
         >
           <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5">
             <Icon name="search" className="h-4 w-4 shrink-0 text-faint" />
             <input
-              autoFocus
+              // Focusing opens a phone's keyboard over the list.
+              autoFocus={!isTouchScreen()}
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search models"
               aria-label="Search models"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
+              className="w-full bg-transparent text-sm outline-none placeholder:text-faint pointer-coarse:text-[16px]"
             />
             <span className="shrink-0 font-mono text-[11px] text-faint">
               {matches.length}

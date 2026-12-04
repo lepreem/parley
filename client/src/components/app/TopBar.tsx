@@ -85,6 +85,7 @@ export function TopBar() {
         <button
           type="button"
           onClick={() => setSourcesOpen(true)}
+          aria-label="Sources"
           className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm text-muted transition-colors hover:border-signal hover:text-ink"
         >
           <Icon name="library" className="h-4 w-4" />
