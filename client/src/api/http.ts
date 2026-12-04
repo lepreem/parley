@@ -1,5 +1,5 @@
 import type { Server } from "./server";
-import { refreshSession } from "./session";
+import { refreshInFlight, refreshSession } from "./session";
 
 /**
  * Every call the client makes goes out through here: session cookies attached,
@@ -76,6 +76,7 @@ export async function apiFetch(
       credentials: hasSession ? "include" : "same-origin",
       ...init,
     });
+  if (hasSession) await refreshInFlight()?.catch(() => undefined);
   let response = await sendRouted(send);
   if (hasSession && response.status === 401 && (await refreshSession())) {
     response = await sendRouted(send);

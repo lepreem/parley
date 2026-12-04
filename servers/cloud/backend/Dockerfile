@@ -32,6 +32,8 @@ RUN bun install --frozen-lockfile --ignore-scripts --filter @parley/client
 COPY packages packages
 COPY client client
 RUN bun run --cwd client build
+COPY servers/cloud/backend/scripts/precompressClient.mjs ./
+RUN node precompressClient.mjs client/dist/assets
 
 FROM manifests AS builder
 RUN bun install --frozen-lockfile --ignore-scripts --filter @parley/cloud

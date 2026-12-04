@@ -1,5 +1,9 @@
 import { QueryClient, type Query } from "@tanstack/react-query";
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
+import {
+  removeOldestQuery,
+  type PersistRetryer,
+} from "@tanstack/react-query-persist-client";
 import type { Server } from "../api/server";
 import type { Tier } from "@parley/contract/tiers";
 
@@ -42,23 +46,78 @@ export const queryKeys = {
 };
 
 /**
+ * How many chats keep their messages on disk: the ones read most recently,
+ * so reopening Parley shows the chat it was left on before the network has
+ * answered. The rest are refetched when opened.
+ */
+const CHATS_KEPT_ON_DISK = 5;
+
+function isMessagesQuery(query: Query): boolean {
+  const [, root, , leaf] = query.queryKey as string[];
+  return root === "conversations" && leaf === "messages";
+}
+
+/**
+ * Messages as the server sent them. A chat this client just sent to holds
+ * made-up ids and is marked stale until its next fetch, and a reply in
+ * progress is over by the time the page is opened again: both are left in
+ * memory.
+ */
+function keepsMessagesOnDisk(query: Query): boolean {
+  const data = query.state.data as { replyInProgress?: unknown } | undefined;
+  if (query.state.isInvalidated || data?.replyInProgress) return false;
+  const newer = queryClient.getQueryCache().findAll({
+    predicate: (other) =>
+      isMessagesQuery(other) &&
+      other.state.dataUpdatedAt > query.state.dataUpdatedAt,
+  }).length;
+  return newer < CHATS_KEPT_ON_DISK;
+}
+
+/**
  * Only what is worth having on disk: the model catalogs, which are large and
- * change about daily, and the conversation and project lists and the profile,
+ * change about daily, the conversation and project lists and the profile,
  * which paint the sidebar (without the profile, everyone's default picture
- * would flash first).
+ * would flash first), and the messages of the last few chats read.
  *
- * Messages are deliberately excluded — they are the bulk of the cache, they go
- * stale the moment anyone sends, and they are cheap to refetch for the one
- * conversation actually being read.
+ * Restored data is stale, so whatever is on screen is fetched again at once;
+ * the disk copy only decides what shows while that's on its way.
  */
 function shouldPersist(query: Query): boolean {
   if (query.state.status !== "success") return false;
+  if (isMessagesQuery(query)) return keepsMessagesOnDisk(query);
   const [, root, second] = query.queryKey as string[];
   if (root === "models" || root === "projects" || root === "profile")
     return true;
-  // queryKeys.messages() also starts with "conversations", so the list is
-  // matched by its exact single-segment key rather than by prefix.
   return root === "conversations" && second === undefined;
+}
+
+/**
+ * When the disk copy is over the storage quota, a chat's messages go first,
+ * oldest first, before anything the sidebar or pickers paint from.
+ */
+const dropOldestChat: PersistRetryer = (props) => {
+  const { queries } = props.persistedClient.clientState;
+  const chats = queries
+    .filter((query) => (query.queryKey as string[])[3] === "messages")
+    .sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt);
+  if (chats.length === 0) return removeOldestQuery(props);
+  return {
+    ...props.persistedClient,
+    clientState: {
+      ...props.persistedClient.clientState,
+      queries: queries.filter((query) => query !== chats[0]),
+    },
+  };
+};
+
+/**
+ * Messages are the one thing on disk that's private to the person, so they
+ * go when the session does rather than waiting for the next person to open a
+ * chat.
+ */
+export function forgetMessages(): void {
+  queryClient.removeQueries({ predicate: isMessagesQuery });
 }
 
 /**
@@ -81,6 +140,7 @@ export const persistOptions = {
   persister: createSyncStoragePersister({
     storage: availableStorage(),
     key: "parley-query-cache",
+    retry: dropOldestChat,
   }),
   maxAge: 24 * 60 * 60 * 1000,
   // Bump when a cached shape changes, or what a catalog lists does, to drop
