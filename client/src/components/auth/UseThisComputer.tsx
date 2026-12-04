@@ -11,7 +11,8 @@ export function UseThisComputer({ className }: { className: string }) {
     <button
       type="button"
       onClick={() => openDesktopApp(() => void navigate("/download"))}
-      className={className}
+      // The desktop app runs on a computer, so a phone has nothing to open.
+      className={`${className} pointer-coarse:hidden`}
     >
       Use this computer
     </button>

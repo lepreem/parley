@@ -103,7 +103,7 @@ export function SourcesDrawer() {
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search by file name"
               aria-label="Search sources"
-              className="w-full bg-transparent text-sm outline-none placeholder:text-faint"
+              className="w-full bg-transparent text-sm outline-none placeholder:text-faint pointer-coarse:text-[16px]"
             />
           </div>
 
@@ -114,7 +114,7 @@ export function SourcesDrawer() {
                 type="button"
                 onClick={() => setStatus(filter.status)}
                 aria-pressed={status === filter.status}
-                className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors ${
+                className={`rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors pointer-coarse:px-3 pointer-coarse:py-2 ${
                   status === filter.status
                     ? "bg-signal-tint text-signal-ink"
                     : "text-muted hover:bg-hover hover:text-ink"

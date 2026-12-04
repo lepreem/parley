@@ -33,7 +33,7 @@ export function AttachMenu({
   };
 
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       <input
         ref={imageInputRef}
         type="file"

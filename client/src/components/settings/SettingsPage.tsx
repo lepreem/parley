@@ -164,7 +164,7 @@ function UsernameField({ userId }: { userId: string }) {
           autoComplete="nickname"
           spellCheck={false}
           disabled={profile.isPending}
-          className="min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 py-1.5 text-sm text-ink outline-none placeholder:text-faint focus:border-signal focus:ring-1 focus:ring-signal disabled:opacity-60"
+          className="min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 py-1.5 text-sm text-ink pointer-coarse:text-[16px] outline-none placeholder:text-faint focus:border-signal focus:ring-1 focus:ring-signal disabled:opacity-60"
         />
         <button
           type="submit"
@@ -212,7 +212,7 @@ function ModePicker() {
       </div>
       {mode === "system" && (
         <p className="mt-2 text-xs text-faint">
-          Follows your computer's light or dark setting.
+          Follows your device's light or dark setting.
         </p>
       )}
     </div>

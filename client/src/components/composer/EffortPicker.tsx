@@ -57,7 +57,9 @@ export function EffortPicker({
   );
 
   return (
-    <div className="relative">
+    // On a phone the menu hangs from the composer, so it can't run off the
+    // right edge.
+    <div className="shrink-0 sm:relative">
       <button
         ref={toggleRef}
         type="button"
@@ -67,7 +69,8 @@ export function EffortPicker({
         className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink"
       >
         <Icon name="gauge" className="h-4 w-4 shrink-0" />
-        <span className="truncate">
+        {/* A phone's row is too narrow for both names; the model's matters more. */}
+        <span className="hidden truncate sm:inline">
           {current ? EFFORT_LABELS[current] : "Default"}
         </span>
         <Icon name="chevronDown" className="h-3.5 w-3.5 shrink-0" />
@@ -76,7 +79,7 @@ export function EffortPicker({
       {open && (
         <div
           ref={menuRef}
-          className="absolute bottom-10 left-0 z-30 w-48 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl"
+          className="absolute bottom-full left-0 z-30 mb-2 sm:bottom-10 sm:mb-0 w-48 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl"
         >
           {/* A model that doesn't say what its default is has no level to mark. */}
           {!defaultEffort && option("Default", null)}

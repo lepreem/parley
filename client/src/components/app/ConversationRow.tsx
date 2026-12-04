@@ -102,7 +102,7 @@ export function ConversationRow({
             }
           }}
           aria-label="Chat name"
-          className="w-full rounded-lg border border-signal bg-surface px-2.5 py-2 text-sm outline-none"
+          className="w-full rounded-lg border border-signal bg-surface px-2.5 py-2 text-sm outline-none pointer-coarse:text-[16px]"
         />
       </form>
     );
@@ -133,7 +133,7 @@ export function ConversationRow({
         }}
         aria-label={`Actions for ${conversation.title}`}
         aria-expanded={menuOpen}
-        className={`absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-faint transition-opacity hover:bg-hover hover:text-ink focus-visible:opacity-100 ${
+        className={`absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-faint transition-opacity hover:bg-hover pointer-coarse:p-2 hover:text-ink focus-visible:opacity-100 ${
           menuOpen
             ? "opacity-100"
             : "opacity-0 pointer-coarse:opacity-100 group-hover/row:opacity-100"

@@ -161,14 +161,14 @@ export function UserTurn({
       </div>
 
       {onEdit && !editing && (
-        <div className="mt-1 flex h-7 items-center">
+        <div className="mt-1 flex h-7 items-center pointer-coarse:h-9">
           <button
             type="button"
             onClick={() => setEditing(true)}
             disabled={!canEdit}
             aria-label="Edit message"
             title="Edit message"
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-ink focus-visible:opacity-100 disabled:hidden group-hover/turn:opacity-100"
+            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 pointer-coarse:px-2.5 pointer-coarse:py-2 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-ink focus-visible:opacity-100 disabled:hidden group-hover/turn:opacity-100"
           >
             <Icon name="pencil" className="h-3.5 w-3.5" />
             <span className="text-xs">Edit</span>
