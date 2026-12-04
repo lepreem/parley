@@ -17,8 +17,9 @@ export class RefreshRefused extends Error {
  * bring the same refresh token at once or shortly after. Throws
  * RefreshRefused when the session is over.
  *
- * The results live in this process, which is enough while the API runs as
- * one instance; with more, whatever sits in front of them would own refresh.
+ * The results live in this process. With several instances that still
+ * holds: Caddy sends every /auth/* request from one address to the same one
+ * (deploy/parley.caddy).
  */
 export function refresh(refreshToken: string) {
   return memory.sessionRefreshes.once(refreshToken, async () => {

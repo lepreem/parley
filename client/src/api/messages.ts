@@ -26,7 +26,8 @@ export type {
 };
 
 /**
- * How many turns the server replays (messages.controller.ts). The client needs
+ * How many turns the server replays (MAX_CONTEXT_MESSAGES in the cloud's
+ * chat/plan.ts and the local messages.controller.ts). The client needs
  * it to predict what a turn will actually send: the prompt is not just the
  * message being written, it is the replayed history as well, and a model has
  * to be able to serve the whole thing.

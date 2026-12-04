@@ -14,7 +14,7 @@ export class ReplyStopped extends Error {
  * the stop button can reach it.
  *
  * Only this process's replies, like the event hub: a server running as several
- * instances would need the stop request to reach the one writing the reply.
+ * instances has to send the stop request to the one writing the reply.
  */
 export function createRepliesInProgress() {
   const entries = new Map<

@@ -43,7 +43,6 @@ export async function getOrSet<T>(
   if (memoized && memoized.expiresAt > Date.now()) return memoized.data as T;
   if (!memoized || !serveStale) return refresh(name, fetch);
 
-  // if accepts stale, run the refresh in background while immediately returning stale memozied.
   refresh(name, fetch).catch((error: unknown) =>
     logger.error("Cache refresh failed", error, { cacheKey: name }),
   );

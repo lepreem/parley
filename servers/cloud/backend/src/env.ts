@@ -107,7 +107,7 @@ export const envSchema = z
       .default(""),
     OPENROUTER_API_KEY: z.string().min(1),
     DEEPGRAM_API_KEY: z.string().min(1),
-    /** YouTube captions (src/supadata). */
+    /** YouTube captions (src/youtubeCaptions). */
     SUPADATA_API_KEY: z.string().min(1),
     WORKOS_API_KEY: z.string().min(1),
     WORKOS_CLIENT_ID: z.string().min(1),

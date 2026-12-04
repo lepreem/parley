@@ -9,7 +9,6 @@ A monolith. Everything under `backend/` is a single package
   one origin and the session cookie is first-party.
 - transcription, which it takes from a RabbitMQ queue. See
   [Why transcription runs in the API](#why-transcription-runs-in-the-api).
-
 - YouTube captions, which it fetches from Supadata (`src/youtubeCaptions/`), taking
   each video from a RabbitMQ queue too.
 
@@ -323,11 +322,11 @@ A trigger can name columns it tolerates changes to
 (`refuse_update('some_column')`, `drizzle/0005_tolerate_owner_change.sql`): an
 UPDATE that changes only those goes through, and any other column is still
 refused. The list says what may change, never what may not, so a new column is
-guarded without anyone remembering to. No trigger tolerates anything today:
-messages have no owner of their own (their conversation's is theirs), so a
-guest signing in moves only conversations. A column belongs on a list only if
-changing it leaves the text as it was; the same test holds each trigger to the
-list it keeps (`TOLERATED_UPDATES`).
+guarded without anyone remembering to. A column belongs on a list only if
+changing it leaves the text as it was. Today only `async_tool_calls` has one:
+its status, attempts and claim time track the call, and what the call is
+stays as written (`drizzle/0016_async_tool_calls_immutable.sql`). The same
+test holds each trigger to the list it keeps (`TOLERATED_UPDATES`).
 
 ### Schema changes
 
