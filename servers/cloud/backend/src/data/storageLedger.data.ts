@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import {
   AudioTranscriptionJobs,
   StorageLedger,
@@ -31,27 +31,6 @@ function ownedObjects(userId: string, objects: readonly StoredObject[]) {
 /** Records an upload whose URL is being handed out. */
 export async function recordPendingUpload(entry: LedgerEntry) {
   await db.insert(StorageLedger).values({ ...entry, status: "pending" });
-}
-
-/**
- * Records objects that rows will reference from the start, without an
- * upload to confirm, such as a YouTube video's audio if the server ever
- * downloads it again.
- */
-export async function recordConfirmedObjects(
-  userId: string,
-  objects: readonly StoredObject[],
-  executor: Executor = db,
-) {
-  if (objects.length === 0) return;
-
-  await executor.insert(StorageLedger).values(
-    objects.map((object) => ({
-      ...object,
-      userId,
-      status: "confirmed" as const,
-    })),
-  );
 }
 
 /** An object's ledger status and when it was recorded, for this owner and kind. */
@@ -143,26 +122,12 @@ export async function markDeleted(
 
 /**
  * Marks as deleted the audio of jobs that are done with it, for the sweep to
- * remove: a YouTube job's once it has its transcript, since the video stays
- * on YouTube to play from there, and any finished job's once it was recorded
+ * remove: any finished job's, failed ones included, once it was recorded
  * before `recordedBefore`. Audio of a job still queued or processing is kept
  * whatever its age, because the transcription reads it. The job's rows stay;
  * only the object goes. Returns how many were marked.
  */
 export async function markFinishedAudioDeleted(recordedBefore: Date) {
-  const finishedJobs = (onlyYoutube: boolean) =>
-    db
-      .select({ audioUploadId: AudioTranscriptionJobs.audioUploadId })
-      .from(AudioTranscriptionJobs)
-      .where(
-        onlyYoutube
-          ? and(
-              eq(AudioTranscriptionJobs.source, "youtube"),
-              eq(AudioTranscriptionJobs.status, "completed"),
-            )
-          : inArray(AudioTranscriptionJobs.status, ["completed", "failed"]),
-      );
-
   const marked = await db
     .update(StorageLedger)
     .set({ status: "deleted" })
@@ -170,12 +135,15 @@ export async function markFinishedAudioDeleted(recordedBefore: Date) {
       and(
         eq(StorageLedger.kind, "audio"),
         eq(StorageLedger.status, "confirmed"),
-        or(
-          inArray(StorageLedger.uploadId, finishedJobs(true)),
-          and(
-            lt(StorageLedger.createdAt, recordedBefore),
-            inArray(StorageLedger.uploadId, finishedJobs(false)),
-          ),
+        lt(StorageLedger.createdAt, recordedBefore),
+        inArray(
+          StorageLedger.uploadId,
+          db
+            .select({ audioUploadId: AudioTranscriptionJobs.audioUploadId })
+            .from(AudioTranscriptionJobs)
+            .where(
+              inArray(AudioTranscriptionJobs.status, ["completed", "failed"]),
+            ),
         ),
       ),
     )

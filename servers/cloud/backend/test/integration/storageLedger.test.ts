@@ -82,6 +82,21 @@ async function ledger() {
     .orderBy(StorageLedger.createdAt);
 }
 
+/** Puts objects on record as in use, as a confirmed upload leaves them. */
+async function recordConfirmed(
+  owner: string,
+  objects: readonly { kind: "image" | "audio"; uploadId: string }[],
+) {
+  await db.insert(StorageLedger).values(
+    objects.map(({ kind, uploadId }) => ({
+      userId: owner,
+      kind,
+      uploadId,
+      status: "confirmed" as const,
+    })),
+  );
+}
+
 async function backdate(uploadId: string, msAgo: number) {
   await db.execute(sql`
     update ${StorageLedger}
@@ -148,7 +163,7 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
       const audio = randomUUID();
       const picture = randomUUID();
 
-      await storageLedger.recordConfirmedObjects(userId, [
+      await recordConfirmed(userId, [
         { kind: "audio", uploadId: audio },
         { kind: "image", uploadId: picture },
       ]);
@@ -344,7 +359,7 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
   describe("deletion", () => {
     it("marks inside the caller's transaction and rolls back with it", async () => {
       const [kept, rolledBack] = [image(), image()];
-      await storageLedger.recordConfirmedObjects(userId, [kept, rolledBack]);
+      await recordConfirmed(userId, [kept, rolledBack]);
 
       await db.transaction((tx) =>
         storageLedger.markDeleted(userId, [kept], tx),
@@ -366,7 +381,7 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
 
     it("marks only the owner's objects", async () => {
       const upload = image();
-      await storageLedger.recordConfirmedObjects(userId, [upload]);
+      await recordConfirmed(userId, [upload]);
 
       await db.transaction((tx) =>
         storageLedger.markDeleted("someone-else", [upload], tx),
@@ -379,7 +394,7 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
 
     it("forgets deleted and pending records, never confirmed ones", async () => {
       const [deleted, pending, confirmed] = [image(), image(), image()];
-      await storageLedger.recordConfirmedObjects(userId, [deleted, confirmed]);
+      await recordConfirmed(userId, [deleted, confirmed]);
       await storageLedger.recordPendingUpload(pending);
       await db.transaction((tx) =>
         storageLedger.markDeleted(userId, [deleted], tx),
@@ -405,9 +420,7 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
         fileName: "a.png",
         sizeBytes: 1,
       });
-      await storageLedger.recordConfirmedObjects(userId, [
-        { kind: "image", uploadId },
-      ]);
+      await recordConfirmed(userId, [{ kind: "image", uploadId }]);
       return uploadId;
     }
 
@@ -416,12 +429,12 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
       await jobs.createAudioJob({
         audioUploadId: audioUploadId as never,
         userId,
-        source: "youtube",
-        fileName: "yt",
-        mimeType: null,
-        sizeBytes: 0,
+        source: "audio",
+        fileName: "a.webm",
+        mimeType: "audio/webm",
+        sizeBytes: 1,
       });
-      await storageLedger.recordConfirmedObjects(userId, [
+      await recordConfirmed(userId, [
         { kind: "audio", uploadId: audioUploadId },
       ]);
       await db
@@ -520,10 +533,7 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
       ];
       await storageLedger.recordPendingUpload(oldPending);
       await storageLedger.recordPendingUpload(freshPending);
-      await storageLedger.recordConfirmedObjects(userId, [
-        oldDeleted,
-        oldConfirmed,
-      ]);
+      await recordConfirmed(userId, [oldDeleted, oldConfirmed]);
       await db.transaction((tx) =>
         storageLedger.markDeleted(userId, [oldDeleted], tx),
       );
@@ -579,10 +589,7 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
       };
       await storageLedger.recordPendingUpload(stalePending);
       await storageLedger.recordPendingUpload(freshPending);
-      await storageLedger.recordConfirmedObjects(userId, [
-        staleDeleted,
-        staleConfirmed,
-      ]);
+      await recordConfirmed(userId, [staleDeleted, staleConfirmed]);
       await storageLedger.recordPendingUpload(failing);
       await db.transaction((tx) =>
         storageLedger.markDeleted(userId, [staleDeleted], tx),
@@ -623,25 +630,21 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
 
     /** A job whose audio is on record, at `status`, recorded `daysAgo`. */
     async function audioJob(
-      source: "audio" | "youtube",
       status: "queued" | "processing" | "completed" | "failed",
       daysAgo: number,
     ) {
       const audioUploadId = randomUUID();
-      const job = {
+      await recordConfirmed(userId, [
+        { kind: "audio", uploadId: audioUploadId },
+      ]);
+      await jobs.createAudioJob({
         audioUploadId: audioUploadId as never,
         userId,
-        source,
+        source: "audio",
         fileName: "a.webm",
         mimeType: "audio/webm",
         sizeBytes: 1,
-      };
-      await storageLedger.recordConfirmedObjects(userId, [
-        { kind: "audio", uploadId: audioUploadId },
-      ]);
-      await jobs.createAudioJob(
-        source === "youtube" ? { ...job, youtubeVideoId: "dQw4w9WgXcQ" } : job,
-      );
+      });
       await db
         .update(AudioTranscriptionJobs)
         .set({ status })
@@ -650,25 +653,21 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
       return audioUploadId;
     }
 
-    it("marks a youtube job's audio once transcribed, and any finished job's after the cutoff", async () => {
+    it("marks a finished job's audio after the cutoff", async () => {
       const marked = [
-        await audioJob("youtube", "completed", 0),
-        await audioJob("youtube", "failed", 8),
-        await audioJob("audio", "completed", 8),
-        await audioJob("audio", "failed", 8),
+        await audioJob("completed", 8),
+        await audioJob("failed", 8),
       ];
       const kept = [
-        await audioJob("youtube", "processing", 0),
-        // A failed fetch's audio stays for the week, to replay it by hand.
-        await audioJob("youtube", "failed", 1),
-        await audioJob("audio", "completed", 1),
-        await audioJob("audio", "failed", 1),
+        await audioJob("completed", 1),
+        // A failed job's audio stays for the week, to replay it by hand.
+        await audioJob("failed", 1),
         // However old: the transcription still reads it.
-        await audioJob("audio", "queued", 8),
-        await audioJob("audio", "processing", 8),
+        await audioJob("queued", 8),
+        await audioJob("processing", 8),
       ];
       const picture = image();
-      await storageLedger.recordConfirmedObjects(userId, [picture]);
+      await recordConfirmed(userId, [picture]);
       await backdate(picture.uploadId, 8 * DAY_MS);
 
       expect(
@@ -691,8 +690,8 @@ describe.skipIf(!testState.databaseUrl)("storage ledger in PostgreSQL", () => {
     });
 
     it("lets one sweep remove the audio it marks", async () => {
-      const expired = await audioJob("audio", "completed", 8);
-      const recent = await audioJob("audio", "completed", 1);
+      const expired = await audioJob("completed", 8);
+      const recent = await audioJob("completed", 1);
 
       expect(await storageSweep.run()).toBe(1);
 

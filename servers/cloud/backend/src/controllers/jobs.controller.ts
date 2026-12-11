@@ -73,9 +73,7 @@ export const handleGetTranscribeJobAudio = authed.createHandlers(
     if (!audioJob) return c.json({ message: "Job not found" }, 404);
 
     const url =
-      entry?.status === "confirmed"
-        ? await sign.urlIfStored(userId, audio)
-        : null;
+      entry?.status === "confirmed" ? await sign.url(userId, audio) : null;
     return c.json({ url } satisfies JobAudio);
   },
 );

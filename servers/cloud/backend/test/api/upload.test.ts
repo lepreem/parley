@@ -22,7 +22,6 @@ const {
   mockSelectRows: vi.fn((): unknown[] => []),
   ledger: {
     recordPendingUpload: vi.fn(),
-    recordConfirmedObjects: vi.fn(),
     findLedgerEntry: vi.fn(),
     claim: vi.fn(),
     forgetObjects: vi.fn(),
@@ -72,7 +71,6 @@ vi.mock("../../src/db", async () => ({
 // against the same insert mock as everything else.
 vi.mock("../../src/data/storageLedger.data", () => ({
   recordPendingUpload: ledger.recordPendingUpload,
-  recordConfirmedObjects: ledger.recordConfirmedObjects,
   findLedgerEntry: ledger.findLedgerEntry,
   forgetObjects: ledger.forgetObjects,
   confirmUpload: async (
@@ -546,7 +544,6 @@ describe("POST /upload/youtube", () => {
     });
     expect(res.status).toBe(401);
     expect(mockInsert).not.toHaveBeenCalled();
-    expect(ledger.recordConfirmedObjects).not.toHaveBeenCalled();
     expect(mockSendEvent).not.toHaveBeenCalled();
   });
 
@@ -597,8 +594,6 @@ describe("POST /upload/youtube", () => {
         youtubeVideoId: VIDEO_ID,
       }),
     );
-    // Only captions, so there's no audio to put on record.
-    expect(ledger.recordConfirmedObjects).not.toHaveBeenCalled();
     expect(mockSendEvent).toHaveBeenCalledWith(
       "yt_fetch_captions_single_consumer",
       {
@@ -768,7 +763,6 @@ describe("POST /upload/youtube", () => {
     });
     // Nothing is fetched.
     expect(mockSendEvent).not.toHaveBeenCalled();
-    expect(ledger.recordConfirmedObjects).not.toHaveBeenCalled();
   });
 
   it("hands back the source the person already has for the video", async () => {

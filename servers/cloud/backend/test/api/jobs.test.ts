@@ -8,12 +8,12 @@ const {
   mockFindJobTranscript,
   mockDeleteObjects,
   mockFindLedgerEntry,
-  mockSignUrlIfStored,
+  mockSignUrl,
   mockPublish,
 } = vi.hoisted(() => ({
   mockPublish: vi.fn(),
   mockFindLedgerEntry: vi.fn(),
-  mockSignUrlIfStored: vi.fn(),
+  mockSignUrl: vi.fn(),
   mockFindAudioJob: vi.fn(),
   mockFindUserJobsPage: vi.fn(),
   mockDeleteAudioJob: vi.fn(),
@@ -78,7 +78,7 @@ vi.mock("../../src/storage/bucket", () => ({}));
 vi.mock("../../src/storage/sign", () => ({
   IMAGE_URL_TTL_SECONDS: 7 * 24 * 60 * 60,
   urls: vi.fn(),
-  urlIfStored: mockSignUrlIfStored,
+  url: mockSignUrl,
 }));
 
 import { createApp } from "../../src/app";
@@ -105,7 +105,7 @@ beforeEach(() => {
     status: "confirmed",
     createdAt: new Date(),
   });
-  mockSignUrlIfStored.mockResolvedValue("https://signed/audio");
+  mockSignUrl.mockResolvedValue("https://signed/audio");
 });
 
 describe("GET /jobs/summarize/:audioUploadId", () => {
@@ -288,7 +288,7 @@ describe("GET /jobs/transcribe/:audioUploadId/audio", () => {
       kind: "audio",
       uploadId: audioUploadId,
     });
-    expect(mockSignUrlIfStored).toHaveBeenCalledWith("user_01OWNER", {
+    expect(mockSignUrl).toHaveBeenCalledWith("user_01OWNER", {
       kind: "audio",
       uploadId: audioUploadId,
     });
@@ -308,7 +308,7 @@ describe("GET /jobs/transcribe/:audioUploadId/audio", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ url: null });
-    expect(mockSignUrlIfStored).not.toHaveBeenCalled();
+    expect(mockSignUrl).not.toHaveBeenCalled();
   });
 
   it("has no link once the audio's record is gone", async () => {
@@ -319,17 +319,7 @@ describe("GET /jobs/transcribe/:audioUploadId/audio", () => {
     ).request(url, { headers: await authedHeaders("user_01OWNER") });
 
     expect(await res.json()).toEqual({ url: null });
-    expect(mockSignUrlIfStored).not.toHaveBeenCalled();
-  });
-
-  it("has no link when no audio ever landed", async () => {
-    mockSignUrlIfStored.mockResolvedValueOnce(null);
-
-    const res = await (
-      await createApp()
-    ).request(url, { headers: await authedHeaders("user_01OWNER") });
-
-    expect(await res.json()).toEqual({ url: null });
+    expect(mockSignUrl).not.toHaveBeenCalled();
   });
 
   it("returns 404 for someone else's job", async () => {
@@ -340,7 +330,7 @@ describe("GET /jobs/transcribe/:audioUploadId/audio", () => {
     ).request(url, { headers: await authedHeaders("user_01OTHER") });
 
     expect(res.status).toBe(404);
-    expect(mockSignUrlIfStored).not.toHaveBeenCalled();
+    expect(mockSignUrl).not.toHaveBeenCalled();
   });
 });
 

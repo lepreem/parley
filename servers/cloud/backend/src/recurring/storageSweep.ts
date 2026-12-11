@@ -22,8 +22,9 @@ const LOCK_NAME = "storage-sweep";
 /**
  * Removes one batch of objects nothing uses — uploads never confirmed, objects
  * marked deleted whose removal didn't finish, and audio no job needs any more
- * (markFinishedAudioDeleted) — once they're past the grace. Each object leaves storage before its record does, so a crash
- * mid-sweep leaves records to retry, never unrecorded objects.
+ * (markFinishedAudioDeleted) — once they're past the grace. Each object
+ * leaves storage before its record does, so a crash mid-sweep leaves records
+ * to retry, never unrecorded objects.
  *
  * Returns how many were removed, or undefined when another process holds the
  * lock. Anything beyond the batch is next run's.

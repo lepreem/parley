@@ -3,7 +3,7 @@
  * changes nothing in storage.
  */
 
-import { isNotFound, objectPath, storage } from "./core";
+import { objectPath, storage } from "./core";
 import { KINDS, type UploadableKind, type UploadableObject } from "./schema";
 
 /** Asks storage to sign one object for its kind's TTL. */
@@ -23,21 +23,6 @@ export async function url(userId: string, object: UploadableObject) {
   const { data, error } = await requestSignedUrl(userId, object);
 
   if (error) throw error;
-  return data.signedUrl;
-}
-
-/**
- * A read URL as url signs it, or null when there's no such
- * object: a YouTube job's audio is recorded before it lands, and a video with
- * captions never sends any.
- */
-export async function urlIfStored(userId: string, object: UploadableObject) {
-  const { data, error } = await requestSignedUrl(userId, object);
-
-  if (error) {
-    if (isNotFound(error)) return null;
-    throw error;
-  }
   return data.signedUrl;
 }
 
