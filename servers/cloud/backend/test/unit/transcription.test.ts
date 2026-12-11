@@ -48,13 +48,41 @@ const sttResponse = {
 const stillWanted = new AbortController().signal;
 
 describe("transcribe", () => {
-  it("answers Deepgram's utterances as segments, in the language it detected", async () => {
+  beforeEach(() => {
+    mockTranscribeUrl.mockReset();
+  });
+
+  /** A Deepgram answer whose utterances hold `words`, spoken by `language`. */
+  function heard(
+    words: { text: string; start: number; end: number; confidence: number }[],
+    languages: string[] = [],
+  ) {
+    return {
+      results: {
+        channels: [{ alternatives: [{ languages }] }],
+        utterances: [
+          {
+            start: words[0]?.start,
+            end: words.at(-1)?.end,
+            transcript: words.map((word) => word.text).join(" "),
+            words: words.map(({ text, ...timing }) => ({
+              word: text.toLowerCase(),
+              punctuated_word: text,
+              ...timing,
+            })),
+          },
+        ],
+      },
+    };
+  }
+
+  it("answers Deepgram's utterances as segments, in the language it heard", async () => {
     mockTranscribeUrl.mockResolvedValue({
       results: {
-        channels: [{ detected_language: "de" }],
+        channels: [{ alternatives: [{ languages: ["de", "en"] }] }],
         utterances: [
-          { start: 0.5, end: 2, transcript: "Hello there." },
-          { start: 4, end: 5.25, transcript: "Next." },
+          { start: 0.5, end: 2, transcript: "Hallo da." },
+          { start: 4, end: 5.25, transcript: "Weiter." },
         ],
       },
     });
@@ -67,20 +95,85 @@ describe("transcribe", () => {
       ),
     ).toEqual({
       segments: [
-        { start: 0.5, end: 2, text: "Hello there." },
-        { start: 4, end: 5.25, text: "Next." },
+        { start: 0.5, end: 2, text: "Hallo da." },
+        { start: 4, end: 5.25, text: "Weiter." },
       ],
       language: "de",
     });
+    expect(mockTranscribeUrl).toHaveBeenCalledTimes(1);
     expect(mockTranscribeUrl).toHaveBeenCalledWith(
       expect.objectContaining({
         url: "https://audio",
         model: "nova-3-general",
-        detect_language: true,
+        language: "multi",
         utterances: true,
       }),
       expect.objectContaining({ abortSignal: stillWanted }),
     );
+  });
+
+  it("hears Arabic on its own once", async () => {
+    mockTranscribeUrl.mockResolvedValue(
+      heard([{ text: "مرحبا", start: 0, end: 0.5, confidence: 0.99 }], ["ar"]),
+    );
+
+    expect(
+      await transcription.transcribe(
+        "nova-3-general",
+        "https://audio",
+        stillWanted,
+      ),
+    ).toEqual({
+      segments: [{ start: 0, end: 0.5, text: "مرحبا" }],
+      language: "ar",
+    });
+    expect(mockTranscribeUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("hears Arabic mixed with English again as Arabic, keeping each pass's own script", async () => {
+    // Multi gets the English right and spells the Arabic as Persian; the
+    // Arabic pass gets the Arabic right and turns the English into Arabic.
+    const multi = heard(
+      [
+        { text: "یا", start: 0, end: 0.2, confidence: 0.9 },
+        { text: "جماعه.", start: 0.2, end: 0.9, confidence: 0.9 },
+        { text: "The", start: 1.0, end: 1.2, confidence: 0.92 },
+        { text: "deadline", start: 1.2, end: 1.6, confidence: 0.9 },
+        { text: "so", start: 1.7, end: 1.9, confidence: 0.53 },
+        { text: "kan", start: 3.0, end: 3.2, confidence: 0.49 },
+      ],
+      ["fa"],
+    );
+    const arabic = heard([
+      { text: "يا", start: 0, end: 0.2, confidence: 0.95 },
+      { text: "جماعة", start: 0.2, end: 0.95, confidence: 0.96 },
+      { text: "ذا", start: 0.95, end: 1.2, confidence: 0.81 },
+      // Touches "deadline" and "so" without lying mostly over either.
+      { text: "دي", start: 1.5, end: 1.75, confidence: 0.4 },
+      { text: "كان", start: 2.95, end: 3.25, confidence: 1 },
+    ]);
+    mockTranscribeUrl.mockImplementation(async ({ language }) =>
+      language === "ar" ? arabic : multi,
+    );
+
+    const { segments, language } = await transcription.transcribe(
+      "nova-3-general",
+      "https://audio",
+      stillWanted,
+    );
+
+    expect(mockTranscribeUrl).toHaveBeenCalledTimes(2);
+    expect(mockTranscribeUrl).toHaveBeenLastCalledWith(
+      expect.objectContaining({ language: "ar" }),
+      expect.anything(),
+    );
+    expect(segments).toEqual([
+      { start: 0, end: 1.9, text: "يا جماعة The deadline دي so" },
+      // Over 0.8 seconds after "so": a new segment.
+      { start: 2.95, end: 3.25, text: "كان" },
+    ]);
+    // Four of the seven words kept are Arabic.
+    expect(language).toBe("ar");
   });
 
   it("is empty, in no language, when nothing was said", async () => {

@@ -27,25 +27,72 @@ export async function ping(): Promise<void> {
 export type Transcription = {
   /** Deepgram's utterances, each a stretch of speech between pauses. */
   segments: TranscriptSegment[];
-  /** The language Deepgram detected ("de", "ar"); null if it named none. */
+  /**
+   * The language Deepgram heard most ("de", "ar"); null if it named none.
+   * A recording in two languages is still stored under one.
+   */
   language: string | null;
 };
 
+/** Deepgram's answer to one request, with only what transcribe reads. */
+type Pass = {
+  utterances: { start?: number; end?: number; transcript?: string }[];
+  words: Word[];
+  languages: string[];
+};
+
+type Word = {
+  start: number;
+  end: number;
+  confidence: number;
+  word: string;
+  punctuated_word?: string;
+};
+
 /**
- * The audio at `audioUrl`, transcribed in the language it's spoken in.
- * Deepgram detects the language first: without that it assumes English and
- * turns anything else into English that was never said.
+ * The audio at `audioUrl`, transcribed in the language it's spoken in, even
+ * when a speaker switches between languages mid-sentence.
+ *
+ * Deepgram's multilingual mode ("multi") does this. On test recordings it
+ * matched language detection word for word in English and German and got
+ * Jordanian Arabic exactly, where detection took it for Dutch and answered
+ * nonsense; detection also dropped every Arabic word from a recording that
+ * mixed the two. Multi is billed a little above a single language.
+ *
+ * Multi still spells Arabic that's mixed with English badly, as Persian or in
+ * Latin letters, so a recording with both scripts in it is heard a second
+ * time as Arabic and the two are put together word by word (mergeArabic).
+ * That pass is billed again, but only for such recordings.
  */
 export async function transcribe(
   model: string,
   audioUrl: string,
   abortSignal: AbortSignal,
 ): Promise<Transcription> {
+  const heard = await listen(model, audioUrl, "multi", abortSignal);
+  const language = heard.languages[0] ?? null;
+
+  const words = heard.words.map(spelling);
+  if (!(words.some(isArabicScript) && words.some(isLatinScript))) {
+    return { segments: utteranceSegments(heard), language };
+  }
+
+  const asArabic = await listen(model, audioUrl, "ar", abortSignal);
+  const merged = mergeArabic(heard.words, asArabic.words);
+  return { segments: wordSegments(merged), language: mergedLanguage(merged) };
+}
+
+async function listen(
+  model: string,
+  audioUrl: string,
+  language: "multi" | "ar",
+  abortSignal: AbortSignal,
+): Promise<Pass> {
   const response = await deepgram.listen.v1.media.transcribeUrl(
     {
       url: audioUrl,
       model,
-      detect_language: true,
+      language,
       smart_format: true,
       utterances: true,
     },
@@ -63,14 +110,124 @@ export async function transcribe(
     throw new Error("Deepgram returned no transcription results");
   }
 
+  const utterances = response.results.utterances ?? [];
   return {
-    segments: (response.results.utterances ?? []).map((utterance) => ({
-      start: utterance.start ?? 0,
-      end: utterance.end ?? utterance.start ?? 0,
-      text: utterance.transcript ?? "",
-    })),
-    language: response.results.channels[0]?.detected_language || null,
+    utterances,
+    // Taken from the utterances because the SDK's types give their words the
+    // punctuated spelling and leave it off the channel's.
+    words: utterances.flatMap((utterance) =>
+      (utterance.words ?? []).map((word) => ({
+        start: word.start ?? 0,
+        end: word.end ?? word.start ?? 0,
+        confidence: word.confidence ?? 0,
+        word: word.word ?? "",
+        punctuated_word: word.punctuated_word,
+      })),
+    ),
+    languages: languagesOf(response.results.channels[0]?.alternatives?.[0]),
   };
+}
+
+/**
+ * The languages multi heard, most first. Deepgram sends them on the
+ * alternative, but the SDK's types don't list the field.
+ */
+function languagesOf(alternative: object | undefined): string[] {
+  if (!alternative || !("languages" in alternative)) return [];
+  const { languages } = alternative;
+  return Array.isArray(languages)
+    ? languages.filter((language) => typeof language === "string")
+    : [];
+}
+
+const ARABIC_SCRIPT = /[\u0600-\u06FF]/;
+const LATIN_SCRIPT = /[A-Za-z\u00C0-\u024F]/;
+
+function spelling(word: Word): string {
+  return word.punctuated_word ?? word.word;
+}
+
+function isArabicScript(text: string): boolean {
+  return ARABIC_SCRIPT.test(text);
+}
+
+function isLatinScript(text: string): boolean {
+  return LATIN_SCRIPT.test(text);
+}
+
+/**
+ * One transcript from two hearings of the same recording: the Latin-script
+ * words from the multilingual pass, which gets English right, and the
+ * Arabic-script words from the Arabic pass, which gets Arabic right. Each pass
+ * also fills the other language's stretches with guesses (Arabic in Latin
+ * letters, English as Arabic-sounding words), so where a word from one pass
+ * lies over a word from the other, the one Deepgram is surer of stays.
+ *
+ * Words are taken surest first, each kept unless it lies mostly over one
+ * already kept: Deepgram's word timings touch and slightly overlap, so any
+ * overlap at all would drop real words at every change of language.
+ */
+function mergeArabic(multi: Word[], arabic: Word[]): Word[] {
+  const candidates = [
+    ...multi.filter((word) => !isArabicScript(spelling(word))),
+    ...arabic.filter((word) => isArabicScript(spelling(word))),
+  ].sort((a, b) => b.confidence - a.confidence);
+
+  const kept: Word[] = [];
+  for (const word of candidates) {
+    if (!kept.some((other) => mostlyOverlap(word, other))) kept.push(word);
+  }
+  return kept.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * "ar" if most of a merged transcript's words are Arabic, otherwise "en". Not
+ * the multilingual pass's own label: on both test recordings it named the
+ * language its misspelled Arabic looked like (Persian, Malay).
+ */
+function mergedLanguage(words: Word[]): string {
+  const arabic = words.filter((word) => isArabicScript(spelling(word)));
+  return arabic.length * 2 > words.length ? "ar" : "en";
+}
+
+function mostlyOverlap(a: Word, b: Word): boolean {
+  const overlap = Math.min(a.end, b.end) - Math.max(a.start, b.start);
+  const shorter = Math.min(a.end - a.start, b.end - b.start);
+  return overlap > 0 && overlap >= shorter / 2;
+}
+
+function utteranceSegments(pass: Pass): TranscriptSegment[] {
+  return pass.utterances.map((utterance) => ({
+    start: utterance.start ?? 0,
+    end: utterance.end ?? utterance.start ?? 0,
+    text: utterance.transcript ?? "",
+  }));
+}
+
+/**
+ * Merged words, grouped into segments where the speaker pauses, the way
+ * Deepgram splits its utterances (0.8 seconds of silence by default).
+ */
+const UTTERANCE_PAUSE_SECONDS = 0.8;
+
+function wordSegments(words: Word[]): TranscriptSegment[] {
+  const segments: TranscriptSegment[] = [];
+  let previous: Word | undefined;
+  for (const word of words) {
+    const current = segments.at(-1);
+    if (
+      current &&
+      previous &&
+      word.start - previous.end < UTTERANCE_PAUSE_SECONDS
+    ) {
+      current.text += ` ${spelling(word)}`;
+      current.end = word.end;
+    } else {
+      segments.push({ start: word.start, end: word.end, text: spelling(word) });
+    }
+    previous = word;
+  }
+  return segments;
 }
 
 /**
