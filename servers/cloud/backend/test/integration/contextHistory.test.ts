@@ -169,11 +169,13 @@ describe.skipIf(!testState.databaseUrl)("context history in PostgreSQL", () => {
       {
         audioUploadId: firstAudioId,
         content: "First transcript",
+        segments: [],
         charCount: 16,
       },
       {
         audioUploadId: secondAudioId,
         content: "Second transcript",
+        segments: [],
         charCount: 17,
       },
     ]);

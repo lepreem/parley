@@ -252,9 +252,10 @@ describe.skipIf(!testState.databaseUrl)(
 
     it("keeps reservations when persistence rolls back", async () => {
       await attachments.claimAttachments(userId, [imageUploadId], claimToken);
-      await db
-        .update(Conversations)
-        .set({ activeTurnClaimToken: randomUUID() });
+      await db.update(Conversations).set({
+        activeTurnClaimToken: randomUUID(),
+        activeTurnClaimedAt: new Date(),
+      });
 
       await expect(
         messages.persistAndUnclaimChatTurn({
@@ -294,7 +295,9 @@ describe.skipIf(!testState.databaseUrl)(
         ),
       ).toBeNull();
 
-      await db.update(Conversations).set({ activeTurnClaimToken: null });
+      await db
+        .update(Conversations)
+        .set({ activeTurnClaimToken: null, activeTurnClaimedAt: null });
       expect(
         await images.deleteOwnedUnlinkedUnreservedImageAttachment(
           userId,

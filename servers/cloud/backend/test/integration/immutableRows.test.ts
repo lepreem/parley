@@ -100,6 +100,7 @@ describe.skipIf(!testState.databaseUrl)("written once, in PostgreSQL", () => {
     await db.insert(TranscriptContents).values({
       audioUploadId,
       content: "The transcript",
+      segments: [],
       charCount: 14,
     });
     await db.insert(ChatMessageAttachmentLinks).values({

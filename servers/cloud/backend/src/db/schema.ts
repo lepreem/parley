@@ -1,6 +1,6 @@
 import { AVATAR_COLORS, AVATAR_GLYPHS } from "@parley/contract/avatars";
 import { USERNAME_MAX_LENGTH } from "@parley/contract/profile";
-import type { ReasoningEffort } from "@parley/contract";
+import type { JobSource, ReasoningEffort } from "@parley/contract";
 import type { Tier } from "@parley/contract/tiers";
 import type { StoredSource } from "@parley/server-kit/webSources";
 import {
@@ -27,11 +27,12 @@ export const jobStatusEnum = pgEnum("job_status", [
   "completed",
   "failed",
 ] as const);
-/**
- * What a job's audio came from. Unlike status, it isn't a Postgres enum; this
- * only types the text column.
- */
-const jobSources = ["audio", "video", "youtube"] as const;
+/** What a job's audio came from. */
+export const jobSourceEnum = pgEnum("job_source", [
+  "audio",
+  "video",
+  "youtube",
+] as const satisfies readonly JobSource[]);
 export const attachmentKindEnum = pgEnum("attachment_kind", [
   "image",
   "audio",
@@ -143,10 +144,10 @@ export const AudioTranscriptionJobs = pgTable(
       .references(() => Attachments.attachmentId, {
         onDelete: "cascade",
       }),
-    source: text("source", { enum: jobSources }).notNull(),
-    // The video a 'youtube' job transcribes; null for direct uploads, and for
-    // YouTube jobs from before it was kept. A completed one's transcript is
-    // reused for the same video rather than transcribed again.
+    source: jobSourceEnum("source").notNull(),
+    // The video a 'youtube' job transcribes; null for any other job. A
+    // completed one's transcript is reused for the same video rather than
+    // transcribed again.
     youtubeVideoId: text("youtube_video_id"),
     status: jobStatusEnum("status").notNull().default("queued"),
     error: text("error"),
@@ -161,6 +162,10 @@ export const AudioTranscriptionJobs = pgTable(
       .notNull(),
   },
   (table) => [
+    check(
+      "audio_transcription_jobs_youtube_video",
+      sql`(${table.source} = 'youtube') = (${table.youtubeVideoId} is not null)`,
+    ),
     // findYoutubeTranscript: only a completed job has a transcript to reuse.
     index("audio_transcription_jobs_youtube_video_completed_idx")
       .on(table.youtubeVideoId)
@@ -219,10 +224,10 @@ export const Conversations = pgTable(
       .default(0)
       .notNull(),
     activeTurnClaimToken: uuid("active_turn_claim_token"),
-    // When the active turn was claimed. Without it a claim is only ever
-    // cleared by a clean release, so a process that dies mid-turn — an
-    // ordinary deploy — leaves the conversation answering 409 forever. The
-    // claim is treated as expired past CLAIM_LEASE_MS.
+    // When the active turn was claimed, set with the token. Without it a
+    // claim is only ever cleared by a clean release, so a process that dies
+    // mid-turn — an ordinary deploy — leaves the conversation answering 409
+    // forever. The claim is treated as expired past CLAIM_LEASE_MS.
     activeTurnClaimedAt: timestamp("active_turn_claimed_at", {
       withTimezone: true,
     }),
@@ -238,6 +243,10 @@ export const Conversations = pgTable(
     }),
   },
   (table) => [
+    check(
+      "conversations_turn_claim_whole",
+      sql`(${table.activeTurnClaimToken} is null) = (${table.activeTurnClaimedAt} is null)`,
+    ),
     // Deleting a project finds its chats through it, to take them out.
     index("conversations_project_idx").on(table.projectId),
     // findUserConversations: owner filter + the (updated_at, id) ordering the
@@ -354,8 +363,7 @@ export const AttachmentTurnReservations = pgTable(
  *
  * - content: the text the model and the user read, with a timestamp at each
  *   paragraph (transcriptText in @parley/server-kit/transcription/transcript).
- * - segments: what the transcriber heard, with when; null for transcripts
- *   made before timestamps were kept.
+ * - segments: what the transcriber heard, with when.
  * - language: the BCP-47 tag of the language it's in ("de", "ar-JO"), as
  *   Deepgram detected it or the captions were labelled; null when neither
  *   named one.
@@ -371,7 +379,7 @@ export const TranscriptContents = pgTable("transcript_contents", {
       onDelete: "cascade",
     }),
   content: text("content").notNull(),
-  segments: jsonb("segments").$type<TranscriptSegment[]>(),
+  segments: jsonb("segments").$type<TranscriptSegment[]>().notNull(),
   language: text("language"),
   fromCaptions: boolean("from_captions").notNull().default(false),
   charCount: integer("char_count").notNull(),

@@ -127,6 +127,13 @@
       "when": 1796297663660,
       "tag": "0017_message_reasoning",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796974923910,
+      "tag": "0018_tighten_jobs_claims_transcripts",
+      "breakpoints": true
     }
   ]
 }
