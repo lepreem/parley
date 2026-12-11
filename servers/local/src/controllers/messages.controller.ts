@@ -33,6 +33,7 @@ import type {
   ResumeFrom,
   SessionPoint,
 } from "../ai/chat/ai_chat_client";
+import { withMissedTurns, type MissedTurn } from "../ai/chat/handoff";
 import { logger, messageOf } from "@parley/server-kit/runtime/logger";
 import * as files from "../files";
 import type { MessageAttachmentInput } from "../schema/messages.schema";
@@ -228,28 +229,34 @@ type PreparedTurn = {
 };
 
 /**
- * Where the turn goes on from: the last reply's session, which has to be one
- * the chosen model's program can go on with. Throws a MessageRequestError when
- * it isn't, since the app keeps no other copy of what the program knows.
+ * Where the turn goes on from: the chosen model's program's own last reply in
+ * the chat. It branches from there when the session doesn't end at that reply,
+ * since what came after either isn't saved or is told to it again as missed
+ * messages. A new session when the program has never answered here.
  */
-function resumeFromReply(
-  lastReply: data.messages.LastReply | null,
-  chosenModelId: string,
+function resumeFromPoint(
+  reply: data.messages.ResumePoint["reply"],
 ): ResumeFrom | undefined {
-  if (!lastReply) return undefined;
-  const { session, atHead } = lastReply;
-  if (!session) {
-    throw new MessageRequestError(400, {
-      message: "This chat can't be continued. Start a new chat.",
-    });
-  }
-  const program = programOf(chosenModelId);
-  if (session.program !== program) {
-    throw new MessageRequestError(400, {
-      message: `This chat runs on ${session.program}. Start a new chat to use ${program}.`,
-    });
-  }
-  return { point: session, branch: !atHead };
+  if (!reply) return undefined;
+  return { point: reply.session, branch: !reply.atHead };
+}
+
+/** The messages a program missed, with their images and transcripts. */
+async function missedTurns(
+  missed: readonly data.messages.MissedMessage[],
+): Promise<MissedTurn[]> {
+  return Promise.all(
+    missed.map(async (message) => ({
+      role: message.role,
+      content: withTranscripts(message.content, message.transcripts),
+      model: message.chosenModelId,
+      images: await Promise.all(
+        message.imageUploadIds.map(({ uploadId, mimeType }) =>
+          chatImageInput(files.pathOf({ kind: "image", uploadId }), mimeType),
+        ),
+      ),
+    })),
+  );
 }
 
 /**
@@ -269,12 +276,16 @@ async function prepareMessageTurn(
     attachmentsReserved,
     resolvedImages,
     transcriptsByAudioUploadId,
-    lastReply,
+    resumePoint,
   ] = await Promise.all([
     ...claimPromises,
     data.images.resolveImages(messageInput.imageUploadIds),
     data.transcripts.findTranscripts(messageInput.audioUploadIds),
-    data.messages.findLastReply(messageInput.conversationId, beforeMessageId),
+    data.messages.findResumePoint(
+      messageInput.conversationId,
+      programOf(messageInput.chosenModelId),
+      beforeMessageId,
+    ),
   ]);
 
   if (!acquiredClaimToken) {
@@ -305,19 +316,20 @@ async function prepareMessageTurn(
     throw new MessageRequestError(404, { message: "Attachment not found" });
   }
 
-  return {
-    message: buildMessage(
-      mergeTranscriptsIntoContent(messageInput, transcriptsByAudioUploadId),
-      await Promise.all(
-        resolvedImages.map(({ imageUploadId, mimeType }) =>
-          chatImageInput(
-            files.pathOf({ kind: "image", uploadId: imageUploadId }),
-            mimeType,
-          ),
+  const message = buildMessage(
+    mergeTranscriptsIntoContent(messageInput, transcriptsByAudioUploadId),
+    await Promise.all(
+      resolvedImages.map(({ imageUploadId, mimeType }) =>
+        chatImageInput(
+          files.pathOf({ kind: "image", uploadId: imageUploadId }),
+          mimeType,
         ),
       ),
     ),
-    resumeFrom: resumeFromReply(lastReply, messageInput.chosenModelId),
+  );
+  return {
+    message: withMissedTurns(await missedTurns(resumePoint.missed), message),
+    resumeFrom: resumeFromPoint(resumePoint.reply),
   };
 }
 
