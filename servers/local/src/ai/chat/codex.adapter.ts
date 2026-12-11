@@ -10,26 +10,32 @@ import type {
 import { withTimeout } from "@parley/server-kit/runtime/withTimeout";
 import { getBaseEnv } from "../../env";
 import {
-  CHAT_INSTRUCTIONS,
-  type ChatCatalog,
-  conversationAsOneMessage,
+  INTERRUPT_GRACE_MS,
   parseJsonLine,
+  partsOf,
   programEnv,
+  SessionGoneError,
   type AskPermission,
   type ChatAdapter,
+  type ChatCatalog,
+  type ChatReply,
   type ChatRunOptions,
-  type ChatTurn,
+  type NewMessage,
   type PermissionAnswer,
   type PermissionRequest,
+  type ResumeFrom,
 } from "./chatAdapter";
 
 /**
  * Chat on the user's own Codex, the way chat runs on their Claude Code: each
  * call is one `codex app-server` run, which answers on their ChatGPT plan
- * rather than on an API key. The app server speaks JSON-RPC, one message a
+ * rather than on an API key. A conversation is one Codex thread, which each
+ * run goes on with. The app server speaks JSON-RPC, one message a
  * line, over stdin and stdout. Its protocol is Codex's own, marked
  * experimental: an update can change it, and this file is where it shows.
  */
+
+const NAME = "Codex";
 
 /** Codex couldn't answer; the message is what it said went wrong. */
 class CodexError extends Error {
@@ -153,6 +159,11 @@ function startAppServer({
 
   let lastId = 0;
   return {
+    /** Sends a request whose response nothing waits for. */
+    send(method: string, params: object) {
+      send({ id: ++lastId, method, params });
+    },
+
     async request(method: string, params: object) {
       const id = ++lastId;
       send({ id, method, params });
@@ -416,7 +427,7 @@ function chatRequests({
         ? (params.proposedExecpolicyAmendment as string[])
         : undefined;
       const answer = await ask(id, {
-        program: "Codex",
+        program: NAME,
         toolName: "Command",
         detail: command || JSON.stringify(params, null, 2),
         // Codex's "don't ask again": a rule saved to its own config, or this
@@ -445,7 +456,7 @@ function chatRequests({
       }
       const changes = fileChanges.get(String(params.itemId)) ?? [];
       const answer = await ask(id, {
-        program: "Codex",
+        program: NAME,
         toolName: "Edit",
         detail:
           detailOfChanges(changes) ||
@@ -465,7 +476,7 @@ function chatRequests({
         fileSystem?: unknown;
       };
       const answer = await ask(id, {
-        program: "Codex",
+        program: NAME,
         toolName: "Permissions",
         detail: [
           typeof params.reason === "string" ? params.reason : "",
@@ -498,9 +509,9 @@ function chatRequests({
 
 /* ------------------------------------------------------------------ runs */
 
-/** The conversation as the input of the one turn Codex takes. */
-function inputOf(turns: readonly ChatTurn[]) {
-  return conversationAsOneMessage(turns).map((part) =>
+/** The message as the input of the turn it starts. */
+function inputOf(message: NewMessage) {
+  return partsOf(message).map((part) =>
     part.type === "text"
       ? { type: "text", text: part.text, text_elements: [] }
       : { type: "image", url: `data:${part.mimeType};base64,${part.data}` },
@@ -524,7 +535,13 @@ function readSources(
 
 type TurnSettings = {
   model: string;
-  turns: readonly ChatTurn[];
+  message: NewMessage;
+  resumeFrom: ResumeFrom | undefined;
+  /**
+   * Aborting interrupts the turn, as Esc does in a terminal, so Codex ends it
+   * and records what it had. Otherwise aborting just kills the run.
+   */
+  interruptible: boolean;
   thread: Record<string, unknown>;
   cwd: string;
   effort: ReasoningEffort | undefined;
@@ -536,31 +553,74 @@ type TurnSettings = {
   waiting: Map<string, AbortController>;
 };
 
+/** The thread a turn runs on: a new one, its conversation's, or a branch of it. */
+async function openThread(
+  server: AppServer,
+  { resumeFrom, model, cwd, thread: settings }: TurnSettings,
+): Promise<string> {
+  const params = { model: model.slice(PREFIX.length), cwd, ...settings };
+  const idOf = (result: Record<string, unknown>) =>
+    (result.thread as { id: string }).id;
+  if (!resumeFrom) return idOf(await server.request("thread/start", params));
+
+  const { point, branch } = resumeFrom;
+  try {
+    return idOf(
+      await server.request(branch ? "thread/fork" : "thread/resume", {
+        ...params,
+        threadId: point.id,
+        ...(branch ? { lastTurnId: point.at } : {}),
+        // The app has no use for the thread's history.
+        excludeTurns: true,
+      }),
+    );
+  } catch (error) {
+    if (
+      error instanceof CodexError &&
+      /not found|no rollout found/i.test(error.message)
+    ) {
+      throw new SessionGoneError(NAME);
+    }
+    throw error;
+  }
+}
+
 /**
  * Runs one turn on Codex, passing each piece of the answer's text to `onText`
- * as it arrives, and resolving with the whole answer. Aborting `abortSignal`
- * kills the run and rejects with the signal's reason.
+ * as it arrives, and resolving with the whole answer. A run that's aborted and
+ * not interrupted in time is killed, and rejects with the signal's reason.
  */
-async function runTurn(settings: TurnSettings): Promise<string> {
+async function runTurn(settings: TurnSettings): Promise<ChatReply> {
   const { abortSignal, onText, onSource, fileChanges, waiting } = settings;
+  if (abortSignal.aborted) throw abortSignal.reason;
+  const killed = new AbortController();
+  const kill = () => killed.abort(abortSignal.reason);
+  let grace: NodeJS.Timeout | undefined;
+  /** Asks Codex to end the turn; there's nothing to ask before it starts. */
+  let interruptTurn: (() => void) | undefined;
+  const stop = () => {
+    if (!settings.interruptible || !interruptTurn) return kill();
+    interruptTurn();
+    grace = setTimeout(kill, INTERRUPT_GRACE_MS);
+  };
+  abortSignal.addEventListener("abort", stop, { once: true });
+
   const server: AppServer = startAppServer({
     cwd: settings.cwd,
-    signal: abortSignal,
+    signal: killed.signal,
     onRequest: settings.onRequest,
   });
   try {
     await server.initialize();
-    const { thread } = (await server.request("thread/start", {
-      model: settings.model.slice(PREFIX.length),
-      cwd: settings.cwd,
-      ...settings.thread,
-    })) as { thread: { id: string } };
-
-    await server.request("turn/start", {
-      threadId: thread.id,
-      input: inputOf(settings.turns),
+    const threadId = await openThread(server, settings);
+    const { turn: started } = (await server.request("turn/start", {
+      threadId,
+      input: inputOf(settings.message),
       ...(settings.effort === undefined ? {} : { effort: settings.effort }),
-    });
+    })) as { turn: { id: string } };
+    const session = { program: NAME, id: threadId, at: started.id };
+    interruptTurn = () =>
+      server.send("turn/interrupt", { threadId, turnId: started.id });
 
     let answer = "";
     let answerItemId: unknown;
@@ -598,7 +658,12 @@ async function runTurn(settings: TurnSettings): Promise<string> {
           status: string;
           error: { message: string } | null;
         };
-        if (turn.status === "completed") return answer;
+        if (turn.status === "completed") {
+          return { text: answer, session, interrupted: false };
+        }
+        if (turn.status === "interrupted" && abortSignal.aborted) {
+          return { text: answer, session, interrupted: true };
+        }
         throw new CodexError(
           turn.error?.message ?? lastError ?? `Codex turn ${turn.status}`,
         );
@@ -607,6 +672,8 @@ async function runTurn(settings: TurnSettings): Promise<string> {
   } finally {
     // Whatever stopped reading the answer, the run doesn't outlive it, and
     // nobody is left being asked on its behalf.
+    abortSignal.removeEventListener("abort", stop);
+    clearTimeout(grace);
     for (const controller of waiting.values()) controller.abort();
     server.close();
   }
@@ -614,9 +681,9 @@ async function runTurn(settings: TurnSettings): Promise<string> {
 
 function chat(
   model: string,
-  turns: readonly ChatTurn[],
+  message: NewMessage,
   options: ChatRunOptions,
-): Promise<string> {
+): Promise<ChatReply> {
   const carried = options.carried as Carried[];
   const carriedMode = carried.find(
     (grant): grant is Extract<Carried, { type: "mode" }> =>
@@ -627,12 +694,12 @@ function chat(
 
   return runTurn({
     model,
-    turns,
+    message,
+    resumeFrom: options.resumeFrom,
+    interruptible: true,
     // Where a terminal opens.
     cwd: homedir(),
     thread: {
-      // Added to Codex's own instructions, as Claude Code's are appended to.
-      developerInstructions: CHAT_INSTRUCTIONS,
       config: { web_search: options.webSearch ? "live" : "disabled" },
       // The person's pick, or what they let an earlier run switch to.
       ...permissionsOf(options.permissionMode ?? carriedMode),
@@ -708,7 +775,7 @@ async function mcpServerNames(signal: AbortSignal): Promise<string[]> {
 }
 
 export const codex: ChatAdapter = {
-  name: "Codex",
+  name: NAME,
   serves: (modelId) => modelId.startsWith(PREFIX),
 
   connect: () =>
@@ -730,9 +797,11 @@ export const codex: ChatAdapter = {
         { enabled: false },
       ]),
     );
-    return runTurn({
+    const { text } = await runTurn({
       model,
-      turns: [{ role: "user", content: prompt }],
+      message: prompt,
+      resumeFrom: undefined,
+      interruptible: false,
       // Codex tells the model which folder it runs in; the temp folder says nothing.
       cwd: tmpdir(),
       thread: {
@@ -750,5 +819,6 @@ export const codex: ChatAdapter = {
       fileChanges: new Map(),
       waiting: new Map(),
     });
+    return text;
   },
 };

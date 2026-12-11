@@ -15,13 +15,9 @@ const MAX_MESSAGE_LENGTH = 50_000;
 const MAX_IMAGES = 6;
 
 /**
- * Transcripts one turn may carry. This is not what limits the prompt: the
- * context budget (MAX_CONTEXT_CHARS in messages.controller.ts) does that, once
- * the database has reported each transcript's size. This only bounds the
- * request, so its ids never reach the claim and context queries by the
- * thousand. Transcripts run about 900 characters a minute, so about ten
- * 10-minute YouTube videos fill the budget: past this many, the budget would
- * turn the message away anyway.
+ * Transcripts one turn may carry. This only bounds the request, so its ids
+ * never reach the claim by the thousand: how much of a prompt is too much is
+ * for Claude Code or Codex to say.
  */
 export const MAX_TRANSCRIPTS = 10;
 

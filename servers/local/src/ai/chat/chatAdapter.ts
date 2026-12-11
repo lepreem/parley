@@ -18,48 +18,61 @@ export type ChatImage = { mimeType: string; data: string };
 export type ChatContentPart =
   { type: "text"; text: string } | ({ type: "image" } & ChatImage);
 
-export type ChatTurn = {
-  role: "user" | "assistant";
-  content: string | ChatContentPart[];
+/** The message a turn answers: plain text, or parts when it carries images. */
+export type NewMessage = string | ChatContentPart[];
+
+/** The message's parts, in order. */
+export function partsOf(message: NewMessage): ChatContentPart[] {
+  return typeof message === "string"
+    ? [{ type: "text", text: message }]
+    : message;
+}
+
+/**
+ * Where a reply left its program's own session. The program keeps the
+ * conversation and decides what of it the model sees; the app only remembers
+ * where each reply is in it.
+ */
+export type SessionPoint = {
+  /** The program whose session it is, by the adapter's `name`. */
+  program: string;
+  /** The program's id for the session. */
+  id: string;
+  /** The program's id for the point in it this reply ended at. */
+  at: string;
 };
 
-/**
- * Neither program keeps a conversation's history the way the app does (edits
- * and deletes rewrite it), so every run is handed the whole conversation as
- * one message. This says how to read it.
- */
-export const CHAT_INSTRUCTIONS = `This conversation reaches you through a chat app. The user's message holds the conversation so far, oldest first, with each turn wrapped in <user> or <assistant> tags. Reply to the last user turn, as the assistant, without the tags.`;
+/** Where a turn picks its conversation up. */
+export type ResumeFrom = {
+  point: SessionPoint;
+  /**
+   * Continue from the point in a session of its own, leaving out what came
+   * after: an edit, or a turn that was never saved. Otherwise the point is
+   * where the session ends, and it simply goes on.
+   */
+  branch: boolean;
+};
 
-/**
- * The conversation as one message: each turn's text inside its role's tags,
- * and its images where they sit in it. Neighbouring text is joined.
- */
-export function conversationAsOneMessage(
-  turns: readonly ChatTurn[],
-): ChatContentPart[] {
-  const parts: ChatContentPart[] = [];
-  const addText = (text: string) => {
-    const last = parts.at(-1);
-    if (last?.type === "text") last.text += text;
-    else parts.push({ type: "text", text });
-  };
+export type ChatReply = {
+  text: string;
+  /** Null when the program didn't say. */
+  session: SessionPoint | null;
+  /** The person stopped it, and the program recorded that in its session. */
+  interrupted: boolean;
+};
 
-  for (const [index, turn] of turns.entries()) {
-    const content: ChatContentPart[] =
-      typeof turn.content === "string"
-        ? [{ type: "text", text: turn.content }]
-        : turn.content;
-
-    addText(`${index === 0 ? "" : "\n\n"}<${turn.role}>\n`);
-    for (const part of content) {
-      if (part.type === "text") addText(part.text);
-      else parts.push({ ...part });
-    }
-    addText(`\n</${turn.role}>`);
+/** The program no longer has a conversation's session. */
+export class SessionGoneError extends Error {
+  constructor(readonly program: string) {
+    super(
+      `${program} no longer has this chat's session. Start a new chat to continue.`,
+    );
+    this.name = "SessionGoneError";
   }
-
-  return parts;
 }
+
+/** How long a stopped program has to end its turn before it's killed. */
+export const INTERRUPT_GRACE_MS = 5 * 1000; // 5 seconds
 
 /**
  * Something a run wants the person's say on, as the approval card shows it.
@@ -93,7 +106,10 @@ export type AskPermission = (
 
 /** One run's settings, as both adapters take them. */
 export type ChatRunOptions = {
+  /** Stops the turn, the way the person would in the program's own terminal. */
   abortSignal: AbortSignal;
+  /** The session to go on with; a new one when undefined. */
+  resumeFrom: ResumeFrom | undefined;
   onText: (text: string) => void | Promise<void>;
   /** How hard the model thinks; left to the program when undefined. */
   effort: ReasoningEffort | undefined;
@@ -141,13 +157,15 @@ export type ChatAdapter = {
   settingsFiles: () => string[];
   /**
    * A chat turn, on the person's own setup of the program: their settings
-   * decide what it may do. Resolves with the whole answer.
+   * decide what it may do. It's handed the new message and where the
+   * conversation left off, never the conversation: what the model sees of
+   * that, and when it's compacted, is the program's business.
    */
   chat: (
     model: string,
-    turns: readonly ChatTurn[],
+    message: NewMessage,
     options: ChatRunOptions,
-  ) => Promise<string>;
+  ) => Promise<ChatReply>;
   /** The program as a plain model, which can't act on what it's given. */
   helper: (
     model: string,

@@ -139,12 +139,28 @@ export async function renewConversationClaim(
   return Boolean(row);
 }
 
+/** A run is about to go on with the session, past its last message. */
+export async function markSessionMoved(
+  conversationId: string,
+  claimToken: string,
+) {
+  await db
+    .update(Conversations)
+    .set({ sessionAtHead: false, updatedAt: sql`${Conversations.updatedAt}` })
+    .where(
+      and(
+        eq(Conversations.id, conversationId),
+        eq(Conversations.activeTurnClaimToken, claimToken),
+      ),
+    );
+}
+
 export async function completeConversationTurn(
   conversationId: string,
   claimToken: string,
   lastMessageId: string,
   conversationTitle: string | undefined,
-  contextWindowMessageCount: number | undefined,
+  sessionAtHead: boolean,
   executor: Executor = db,
 ) {
   const [row] = await executor
@@ -154,9 +170,7 @@ export async function completeConversationTurn(
       activeTurnClaimToken: null,
       activeTurnClaimedAt: null,
       updatedAt: new Date(),
-      ...(contextWindowMessageCount !== undefined
-        ? { contextWindowMessageCount }
-        : {}),
+      sessionAtHead,
       ...(conversationTitle
         ? {
             title: sql<string>`case when ${Conversations.title} = ${DEFAULT_CONVERSATION_TITLE} then ${conversationTitle} else ${Conversations.title} end`,

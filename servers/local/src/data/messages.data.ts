@@ -1,18 +1,13 @@
 import type { MessageSource } from "@parley/contract";
-import { and, asc, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
-import {
-  TRANSCRIPT_BLOCK_FIXED_CHARS,
-  type TranscriptLabel,
-} from "@parley/server-kit/transcription/promptBlock";
+import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
 import {
   Attachments,
-  AudioTranscriptionJobs,
   ChatMessageAttachmentLinks,
   ChatMessages,
   Conversations,
-  TranscriptContents,
   db,
   type Executor,
+  type StoredSession,
 } from "../db";
 import * as images from "./images.data";
 import * as conversations from "./conversations.data";
@@ -80,60 +75,27 @@ export async function findConversationMessages(conversationId: string) {
     );
 }
 
-/** An image as the model takes it: its file, and what kind of image it is. */
-export type HistoryImage = { imageUploadId: string; mimeType: string };
-
-export type CreateMessageHistory = {
-  id: string;
-  role: MessageRow["role"];
-  content: string;
-  createdAt: Date;
-  transcripts: { content: string; label: TranscriptLabel }[];
-  images: HistoryImage[];
-  contextCharCount: number;
+/** Where the conversation's last reply, or the last before a message, left off. */
+export type LastReply = {
+  /** Null for a reply whose session isn't known. */
+  session: StoredSession | null;
+  /** The session ends at this reply, so a turn can simply go on with it. */
+  atHead: boolean;
 };
 
-type CreateMessageHistoryRow = {
-  currentTurnContextCharCount: number;
-  currentTranscriptCount: number;
-  messageId: string | null;
-  role: MessageRow["role"] | null;
-  content: string | null;
-  /** Epoch milliseconds. */
-  createdAt: number | null;
-  attachmentId: string | null;
-  attachmentKind: "image" | "audio" | null;
-  attachmentMimeType: string | null;
-  transcriptContent: string | null;
-  transcriptCharCount: number | null;
-  fileName: string | null;
-  transcriptSource: TranscriptLabel["source"] | null;
-  youtubeVideoId: string | null;
-};
-
-/** Fully resolved admitted history for POST message creation, newest first. */
-export async function findCreateMessageHistory(input: {
-  conversationId: string;
-  newMessageContentCharCount: number;
-  newTranscriptUploadIds: readonly string[];
-  maximumContextCharCount: number;
-  maximumMessageCount: number;
-  maximumImageCount: number;
-  /** Editing a message: take history from before it, not from the tail. */
-  beforeMessageId?: string;
-}): Promise<CreateMessageHistory[]> {
-  const currentTranscriptFilter =
-    input.newTranscriptUploadIds.length > 0
-      ? inArray(TranscriptContents.audioUploadId, [
-          ...input.newTranscriptUploadIds,
-        ])
-      : sql`false`;
-
-  // Same order as messageIsBefore: created_at, then role_order, then id.
-  const historyBound =
-    input.beforeMessageId === undefined
-      ? sql``
-      : sql`and (
+/**
+ * The reply a turn follows: the conversation's last, or for an edit the last
+ * before the message it replaces. Null when the turn is the first.
+ */
+export async function findLastReply(
+  conversationId: string,
+  beforeMessageId?: string,
+): Promise<LastReply | null> {
+  // Same order as messageIsOn: created_at, then role_order, then id.
+  const bound =
+    beforeMessageId === undefined
+      ? undefined
+      : sql`(
           ${ChatMessages.createdAt},
           ${ChatMessages.roleOrder},
           ${ChatMessages.id}
@@ -143,171 +105,35 @@ export async function findCreateMessageHistory(input: {
             bound.${sql.identifier(ChatMessages.roleOrder.name)},
             bound.${sql.identifier(ChatMessages.id.name)}
           from ${ChatMessages} as bound
-          where bound.${sql.identifier(ChatMessages.id.name)} = ${input.beforeMessageId}
-            and bound.${sql.identifier(ChatMessages.conversationId.name)} = ${input.conversationId}
+          where bound.${sql.identifier(ChatMessages.id.name)} = ${beforeMessageId}
+            and bound.${sql.identifier(ChatMessages.conversationId.name)} = ${conversationId}
         )`;
-
-  const rows = await db.all<CreateMessageHistoryRow>(sql`
-    with current_turn as (
-      select
-        (
-          ${input.newMessageContentCharCount}
-          + coalesce(
-              sum(
-                ${TranscriptContents.charCount}
-                + ${TRANSCRIPT_BLOCK_FIXED_CHARS}
-                + length(${Attachments.fileName})
-              ),
-              0
-            )
-        ) as context_char_count,
-        count(${TranscriptContents.audioUploadId}) as transcript_count
-      from ${TranscriptContents}
-      inner join ${Attachments}
-        on ${Attachments.attachmentId} = ${TranscriptContents.audioUploadId}
-        and ${Attachments.kind} = 'audio'
-      where ${currentTranscriptFilter}
-    ),
-    recent_messages as (
-      select
-        ${ChatMessages.id} as message_id,
-        ${ChatMessages.role} as role,
-        ${ChatMessages.roleOrder} as role_order,
-        ${ChatMessages.content} as content,
-        ${ChatMessages.createdAt} as created_at
-      from ${ChatMessages}
-      where ${ChatMessages.conversationId} = ${input.conversationId}
-        ${historyBound}
-      order by
-        ${ChatMessages.createdAt} desc,
-        ${ChatMessages.roleOrder} desc,
-        ${ChatMessages.id} desc
-      limit coalesce(
-        (
-          select max(
-            0,
-            min(
-              ${Conversations.contextWindowMessageCount},
-              ${input.maximumMessageCount}
-            )
-          )
-          from ${Conversations}
-          where ${Conversations.id} = ${input.conversationId}
-        ),
-        0
-      )
+  const [row] = await db
+    .select({
+      session: ChatMessages.session,
+      sessionAtHead: Conversations.sessionAtHead,
+    })
+    .from(ChatMessages)
+    .innerJoin(Conversations, eq(Conversations.id, ChatMessages.conversationId))
+    .where(
+      and(
+        eq(ChatMessages.conversationId, conversationId),
+        eq(ChatMessages.role, "assistant"),
+        bound,
+      ),
     )
-    select
-      current_turn.context_char_count as "currentTurnContextCharCount",
-      current_turn.transcript_count as "currentTranscriptCount",
-      recent_messages.message_id as "messageId",
-      recent_messages.role as role,
-      recent_messages.content as content,
-      recent_messages.created_at as "createdAt",
-      ${ChatMessageAttachmentLinks.attachmentId} as "attachmentId",
-      ${Attachments.kind} as "attachmentKind",
-      ${Attachments.mimeType} as "attachmentMimeType",
-      ${TranscriptContents.content} as "transcriptContent",
-      ${TranscriptContents.charCount} as "transcriptCharCount",
-      ${Attachments.fileName} as "fileName",
-      ${AudioTranscriptionJobs.source} as "transcriptSource",
-      ${AudioTranscriptionJobs.youtubeVideoId} as "youtubeVideoId"
-    from current_turn
-    left join recent_messages on true
-    left join ${ChatMessageAttachmentLinks}
-      on ${ChatMessageAttachmentLinks.messageId} = recent_messages.message_id
-    left join ${Attachments}
-      on ${Attachments.attachmentId} = ${ChatMessageAttachmentLinks.attachmentId}
-    left join ${TranscriptContents}
-      on ${TranscriptContents.audioUploadId} = ${Attachments.attachmentId}
-      and ${Attachments.kind} = 'audio'
-    left join ${AudioTranscriptionJobs}
-      on ${AudioTranscriptionJobs.audioUploadId} = ${TranscriptContents.audioUploadId}
-    order by
-      recent_messages.created_at desc,
-      recent_messages.role_order desc,
-      recent_messages.message_id desc,
-      ${ChatMessageAttachmentLinks.position} asc
-  `);
-  const currentTurn = rows[0];
-  if (
-    !currentTurn ||
-    currentTurn.currentTranscriptCount !==
-      input.newTranscriptUploadIds.length ||
-    currentTurn.currentTurnContextCharCount >= input.maximumContextCharCount
-  ) {
-    return [];
-  }
-
-  const candidates: CreateMessageHistory[] = [];
-  const historyByMessageId = new Map<string, CreateMessageHistory>();
-
-  for (const row of rows) {
-    if (
-      row.messageId === null ||
-      row.role === null ||
-      row.content === null ||
-      row.createdAt === null
-    ) {
-      continue;
-    }
-
-    let message = historyByMessageId.get(row.messageId);
-    if (!message) {
-      message = {
-        id: row.messageId,
-        role: row.role,
-        content: row.content,
-        createdAt: new Date(row.createdAt),
-        transcripts: [],
-        images: [],
-        contextCharCount: row.content.length,
-      };
-      candidates.push(message);
-      historyByMessageId.set(row.messageId, message);
-    }
-
-    if (row.attachmentKind === "audio" && row.transcriptContent !== null) {
-      const name = row.fileName ?? "";
-      message.transcripts.push({
-        content: row.transcriptContent,
-        label: {
-          name,
-          source: row.transcriptSource ?? "audio",
-          youtubeVideoId: row.youtubeVideoId,
-        },
-      });
-      // The same estimate as the current turn's, above.
-      message.contextCharCount +=
-        (row.transcriptCharCount ?? row.transcriptContent.length) +
-        TRANSCRIPT_BLOCK_FIXED_CHARS +
-        name.length;
-    }
-
-    if (row.attachmentKind === "image" && row.attachmentId !== null) {
-      message.images.push({
-        imageUploadId: row.attachmentId,
-        mimeType: row.attachmentMimeType ?? "application/octet-stream",
-      });
-    }
-  }
-
-  const history: CreateMessageHistory[] = [];
-  let remainingContextCharCount =
-    input.maximumContextCharCount - currentTurn.currentTurnContextCharCount;
-  for (const message of candidates) {
-    if (message.contextCharCount > remainingContextCharCount) break;
-    remainingContextCharCount -= message.contextCharCount;
-    history.push(message);
-  }
-
-  let remainingImageCount = Math.max(0, input.maximumImageCount);
-  for (const message of history) {
-    message.images = message.images.slice(0, remainingImageCount);
-    remainingImageCount -= message.images.length;
-  }
-
-  return history;
+    .orderBy(
+      desc(ChatMessages.createdAt),
+      desc(ChatMessages.roleOrder),
+      desc(ChatMessages.id),
+    )
+    .limit(1);
+  if (!row) return null;
+  return {
+    session: row.session,
+    // What an edit follows isn't where the session ends: the edited message is.
+    atHead: row.sessionAtHead && beforeMessageId === undefined,
+  };
 }
 
 async function createMessage(
@@ -318,6 +144,7 @@ async function createMessage(
     chosenModelId?: string;
     stopped?: boolean;
     sources?: MessageSource[];
+    session?: StoredSession | null;
   },
   executor: Executor = db,
 ) {
@@ -331,9 +158,9 @@ async function createMessage(
 
 /**
  * Deletes a message and everything after it, moving the conversation head
- * back. A claimed turn blocks it, unless its lease has run out or the claim
- * is the caller's own (`claimToken`) — editing a message rewinds under the
- * claim it already holds.
+ * back, for an edit, which rewinds under the claim it already holds
+ * (`claimToken`). A turn someone else claimed blocks it, unless its lease has
+ * run out.
  * `onlyRole` refuses a message of any other role, before anything is deleted.
  *
  * Scoped by conversation, so a message id from another conversation doesn't
@@ -343,7 +170,7 @@ async function createMessage(
 export async function deleteMessage(
   conversationId: string,
   messageId: string,
-  options: { claimToken?: string; onlyRole?: MessageRow["role"] } = {},
+  options: { claimToken: string; onlyRole?: MessageRow["role"] },
 ) {
   return db.transaction(async (tx) => {
     const [conversation] = await tx
@@ -463,8 +290,9 @@ export async function persistAndUnclaimChatTurn(turn: {
   /** The reply was stopped partway, so `assistantContent` is what came. */
   stopped?: boolean;
   sources?: MessageSource[];
+  /** Where the reply left its program's session, when that's known. */
+  session: StoredSession | null;
   conversationTitle?: string;
-  contextWindowMessageCount: number;
   claimToken: string;
 }) {
   return db.transaction(async (tx) => {
@@ -484,6 +312,7 @@ export async function persistAndUnclaimChatTurn(turn: {
           chosenModelId: turn.chosenModelId,
           stopped: turn.stopped ?? false,
           sources: turn.sources ?? [],
+          session: turn.session,
           conversationId: turn.conversationId,
         },
         tx,
@@ -499,7 +328,7 @@ export async function persistAndUnclaimChatTurn(turn: {
       turn.claimToken,
       assistantMessage.id,
       turn.conversationTitle,
-      turn.contextWindowMessageCount,
+      turn.session !== null,
       tx,
     );
     if (!completed) throw new Error("Conversation turn claim was lost");

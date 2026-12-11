@@ -21,12 +21,18 @@ import {
 import * as data from "../data";
 import { CTX_KEYS } from "../keys";
 import {
-  buildUserTurn,
+  buildMessage,
   chatAI,
   chatImageInput,
   generateTitle,
+  programOf,
+  SessionGoneError,
 } from "../ai/chat/ai_chat_client";
-import type { ChatImage, ChatTurn } from "../ai/chat/ai_chat_client";
+import type {
+  NewMessage,
+  ResumeFrom,
+  SessionPoint,
+} from "../ai/chat/ai_chat_client";
 import { logger, messageOf } from "@parley/server-kit/runtime/logger";
 import * as files from "../files";
 import type { MessageAttachmentInput } from "../schema/messages.schema";
@@ -35,24 +41,6 @@ import * as memory from "../memory";
 
 const log = logger.child({ controller: "messages" });
 
-/**
- * Bounds on what one turn can cost. The message cap alone isn't one: 50 turns
- * of the 50k chars the schema allows is a ~2.5M-char prompt, so the character
- * budget is what actually holds the line. Older turns simply fall off.
- */
-
-const MAX_CONTEXT_MESSAGES = 50;
-/** Exported for the tests that build oversized turns against it. */
-export const MAX_CONTEXT_CHARS = 100_000;
-
-/**
- * Images in one prompt, the new turn's included. Attachments outlive the turn
- * they arrived on — a follow-up question about an image the user sent three
- * turns ago has to still see it — but they don't consume the character budget,
- * so this is their own ceiling on what one turn costs. The new turn's images
- * come first; history gets what's left, newest turn first.
- */
-const MAX_CONTEXT_IMAGES = 8;
 const FALLBACK_CONVERSATION_TITLE_CHARS = 80;
 
 async function titleForFirstTurn(content: string, conversationId: string) {
@@ -104,82 +92,6 @@ function userMessageIds(
   rows: readonly { id: string; role: data.messages.MessageRow["role"] }[],
 ) {
   return rows.filter((row) => row.role === "user").map((row) => row.id);
-}
-
-function containsImageInput(turns: readonly ChatTurn[]) {
-  return turns.some(
-    (turn) =>
-      Array.isArray(turn.content) &&
-      turn.content.some((content) => content.type === "image"),
-  );
-}
-
-/**
- * A history turn as the model takes it. Images only ever ride on user turns,
- * so a turn without them keeps whichever role it had.
- */
-function toHistoryTurn(
-  role: ChatTurn["role"],
-  content: string,
-  images: readonly ChatImage[],
-): ChatTurn {
-  return images.length > 0 ? buildUserTurn(content, images) : { role, content };
-}
-
-/** Each image as the model takes it, by id. */
-async function imageInputsById(images: readonly data.messages.HistoryImage[]) {
-  const inputs = await Promise.all(
-    images.map(
-      async ({ imageUploadId, mimeType }) =>
-        [
-          imageUploadId,
-          await chatImageInput(
-            files.pathOf({ kind: "image", uploadId: imageUploadId }),
-            mimeType,
-          ),
-        ] as const,
-    ),
-  );
-  return new Map(inputs);
-}
-
-function assembleCreateMessageContext(
-  history: readonly data.messages.CreateMessageHistory[],
-  newTurn: ChatTurn,
-  imageInputs: ReadonlyMap<string, ChatImage>,
-): ChatTurn[] {
-  const turns: ChatTurn[] = [newTurn];
-
-  for (const message of history) {
-    const content = withTranscripts(message.content, message.transcripts);
-    turns.unshift(
-      toHistoryTurn(
-        message.role,
-        content,
-        message.images.flatMap(
-          (image) => imageInputs.get(image.imageUploadId) ?? [],
-        ),
-      ),
-    );
-  }
-
-  return turns;
-}
-
-function countMessagesInContextWindow(
-  charCountsNewestFirst: readonly number[],
-) {
-  let charBudget = MAX_CONTEXT_CHARS;
-  let messageCount = 0;
-
-  for (const charCount of charCountsNewestFirst) {
-    if (messageCount >= MAX_CONTEXT_MESSAGES - 1) break;
-    if (charBudget - charCount < 0) break;
-    charBudget -= charCount;
-    messageCount += 1;
-  }
-
-  return messageCount;
 }
 
 /** GET /conversations/:conversationId/messages — full history, oldest first. */
@@ -290,8 +202,8 @@ function messageRequestFrom(c: Context): MessageRequest {
 
 class MessageRequestError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409 | 413,
-    readonly body: { message: string; maxChars?: number; chars?: number },
+    readonly status: 400 | 404 | 409,
+    readonly body: { message: string },
   ) {
     super(body.message);
   }
@@ -311,17 +223,41 @@ function mergeTranscriptsIntoContent(
 }
 
 type PreparedTurn = {
-  turns: ChatTurn[];
-  history: data.messages.CreateMessageHistory[];
-  newMessageContextCharCount: number;
+  message: NewMessage;
+  resumeFrom: ResumeFrom | undefined;
 };
+
+/**
+ * Where the turn goes on from: the last reply's session, which has to be one
+ * the chosen model's program can go on with. Throws a MessageRequestError when
+ * it isn't, since the app keeps no other copy of what the program knows.
+ */
+function resumeFromReply(
+  lastReply: data.messages.LastReply | null,
+  chosenModelId: string,
+): ResumeFrom | undefined {
+  if (!lastReply) return undefined;
+  const { session, atHead } = lastReply;
+  if (!session) {
+    throw new MessageRequestError(400, {
+      message: "This chat can't be continued. Start a new chat.",
+    });
+  }
+  const program = programOf(chosenModelId);
+  if (session.program !== program) {
+    throw new MessageRequestError(400, {
+      message: `This chat runs on ${session.program}. Start a new chat to use ${program}.`,
+    });
+  }
+  return { point: session, branch: !atHead };
+}
 
 /**
  * Settles the claim, the reservations and everything the turn reads in one
  * batch, then checks all of it. Throws a MessageRequestError for anything
- * that stops the turn. `beforeMessageId` takes the history from before a
- * message instead of from the tail: an edit replaces that message and
- * everything after it, so none of it is context.
+ * that stops the turn. `beforeMessageId` goes on from before a message instead
+ * of from the last reply: an edit replaces that message and everything after
+ * it.
  */
 async function prepareMessageTurn(
   messageInput: MessageRequest,
@@ -333,21 +269,12 @@ async function prepareMessageTurn(
     attachmentsReserved,
     resolvedImages,
     transcriptsByAudioUploadId,
-    history,
+    lastReply,
   ] = await Promise.all([
     ...claimPromises,
     data.images.resolveImages(messageInput.imageUploadIds),
     data.transcripts.findTranscripts(messageInput.audioUploadIds),
-    data.messages.findCreateMessageHistory({
-      conversationId: messageInput.conversationId,
-      newMessageContentCharCount: messageInput.content.length,
-      newTranscriptUploadIds: messageInput.audioUploadIds,
-      maximumContextCharCount: MAX_CONTEXT_CHARS,
-      maximumMessageCount: MAX_CONTEXT_MESSAGES - 1,
-      maximumImageCount:
-        MAX_CONTEXT_IMAGES - messageInput.imageUploadIds.length,
-      ...(beforeMessageId === undefined ? {} : { beforeMessageId }),
-    }),
+    data.messages.findLastReply(messageInput.conversationId, beforeMessageId),
   ]);
 
   if (!acquiredClaimToken) {
@@ -366,36 +293,8 @@ async function prepareMessageTurn(
   if (transcriptsByAudioUploadId.size !== messageInput.audioUploadIds.length) {
     throw new MessageRequestError(404, { message: "Transcript not found" });
   }
-
-  const newTurnContent = mergeTranscriptsIntoContent(
-    messageInput,
-    transcriptsByAudioUploadId,
-  );
-  const newMessageContextCharCount = newTurnContent.length;
-  if (newTurnContent.length >= MAX_CONTEXT_CHARS) {
-    throw new MessageRequestError(413, {
-      message: "Message is too long for one message",
-      maxChars: MAX_CONTEXT_CHARS,
-      chars: newTurnContent.length,
-    });
-  }
-
-  const imageInputs = await imageInputsById([
-    ...history.flatMap((message) => message.images),
-    ...resolvedImages,
-  ]);
-  const turns = assembleCreateMessageContext(
-    history,
-    buildUserTurn(
-      newTurnContent,
-      resolvedImages.flatMap(
-        (image) => imageInputs.get(image.imageUploadId) ?? [],
-      ),
-    ),
-    imageInputs,
-  );
   if (
-    containsImageInput(turns) &&
+    resolvedImages.length > 0 &&
     !(await memory.chatCatalog.find(messageInput.chosenModelId))?.acceptsImages
   ) {
     throw new MessageRequestError(400, {
@@ -406,7 +305,20 @@ async function prepareMessageTurn(
     throw new MessageRequestError(404, { message: "Attachment not found" });
   }
 
-  return { turns, history, newMessageContextCharCount };
+  return {
+    message: buildMessage(
+      mergeTranscriptsIntoContent(messageInput, transcriptsByAudioUploadId),
+      await Promise.all(
+        resolvedImages.map(({ imageUploadId, mimeType }) =>
+          chatImageInput(
+            files.pathOf({ kind: "image", uploadId: imageUploadId }),
+            mimeType,
+          ),
+        ),
+      ),
+    ),
+    resumeFrom: resumeFromReply(lastReply, messageInput.chosenModelId),
+  };
 }
 
 /**
@@ -517,7 +429,7 @@ async function writeReply({
   messageInput,
   claimPromises,
   claimToken,
-  prepared: { turns, history, newMessageContextCharCount },
+  prepared: { message, resumeFrom },
   entry,
   sseEvents,
 }: {
@@ -548,10 +460,16 @@ async function writeReply({
         : Promise.resolve(undefined);
     const sources: MessageSource[] = [];
     let assistantContent: string;
+    let session: SessionPoint | null = null;
     let stopped = false;
     const approvals = memory.toolApprovals.open(messageInput.conversationId);
     try {
-      assistantContent = await chatAI(messageInput.chosenModelId, turns, {
+      await data.conversations.markSessionMoved(
+        messageInput.conversationId,
+        claimToken,
+      );
+      const reply = await chatAI(messageInput.chosenModelId, message, {
+        resumeFrom,
         onDelta: async (delta) => {
           entry.append(delta);
           sseEvents.push("delta", { delta });
@@ -565,25 +483,24 @@ async function writeReply({
         // What the person let earlier runs in this chat do for the session.
         carried: memory.toolApprovals.carried(messageInput.conversationId),
       });
+      assistantContent = reply.text;
+      session = reply.session;
+      stopped = reply.interrupted;
     } catch (error) {
-      // A stopped reply is saved with what came before the stop; one
-      // stopped before anything came isn't saved at all.
+      // The program didn't end the turn itself in time.
       if (!entry.stopped) throw error;
-      if (entry.text.length === 0) {
-        await releaseClaims(messageInput, claimPromises, claimToken);
-        sseEvents.push("cancelled", {});
-        return;
-      }
       assistantContent = entry.text;
       stopped = true;
     } finally {
       approvals.close();
     }
-    const contextWindowMessageCount = countMessagesInContextWindow([
-      assistantContent.length,
-      newMessageContextCharCount,
-      ...history.map((message) => message.contextCharCount),
-    ]);
+    // A stopped reply is saved with what came before the stop; one stopped
+    // before anything came isn't saved at all.
+    if (stopped && assistantContent.length === 0) {
+      await releaseClaims(messageInput, claimPromises, claimToken);
+      sseEvents.push("cancelled", {});
+      return;
+    }
     const lastMessageId = await data.messages.persistAndUnclaimChatTurn({
       conversationId: messageInput.conversationId,
       content: messageInput.content,
@@ -592,15 +509,23 @@ async function writeReply({
       assistantContent,
       stopped,
       sources,
+      session,
       conversationTitle: await conversationTitlePromise,
-      contextWindowMessageCount,
       claimToken,
     });
 
     sseEvents.push("done", { lastMessageId, stopped, sources });
-  } catch {
+  } catch (error) {
+    log.error("A chat turn failed", error, {
+      conversationId: messageInput.conversationId,
+    });
     await releaseClaims(messageInput, claimPromises, claimToken);
-    sseEvents.push("error", { message: "Model response failed" });
+    sseEvents.push("error", {
+      message:
+        error instanceof SessionGoneError
+          ? error.message
+          : "Model response failed",
+    });
   } finally {
     clearInterval(renewal);
     sseEvents.end();
@@ -694,22 +619,4 @@ export function handleStopReply(c: Context) {
   return memory.repliesInProgress.stop(c.get(CTX_KEYS.conversationId))
     ? c.body(null, 204)
     : c.json({ message: "No reply in progress" }, 404);
-}
-
-/** DELETE /conversations/:conversationId/messages/:messageId */
-export async function handleDeleteMessage(c: Context) {
-  const conversationId = c.get(CTX_KEYS.conversationId);
-  const messageId = c.get(CTX_KEYS.messageId);
-
-  const result = await data.messages.deleteMessage(conversationId, messageId);
-
-  if (!result) return c.json({ message: "Message not found" }, 404);
-  // Without `onlyRole` the only other outcome is a claimed turn.
-  if (result.status !== "deleted")
-    return c.json({ message: "A response is already in progress" }, 409);
-
-  await files.delete(
-    result.imageUploadIds.map((uploadId) => ({ kind: "image", uploadId })),
-  );
-  return c.json({ message: "Message deleted" }, 200);
 }

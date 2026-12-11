@@ -4,7 +4,8 @@ const {
   mockFindConversation,
   mockClaimConversationTurn,
   mockUnclaimConversationTurn,
-  mockFindCreateMessageHistory,
+  mockMarkSessionMoved,
+  mockFindLastReply,
   mockPersistAndUnclaimChatTurn,
   mockFindConversationMessages,
   mockDeleteMessage,
@@ -23,7 +24,8 @@ const {
   mockFindConversation: vi.fn(),
   mockClaimConversationTurn: vi.fn(),
   mockUnclaimConversationTurn: vi.fn(),
-  mockFindCreateMessageHistory: vi.fn(),
+  mockMarkSessionMoved: vi.fn(),
+  mockFindLastReply: vi.fn(),
   mockPersistAndUnclaimChatTurn: vi.fn(),
   mockFindConversationMessages: vi.fn(),
   mockDeleteMessage: vi.fn(),
@@ -51,9 +53,7 @@ vi.mock("../../src/data/attachments.data", async (importActual) => {
 });
 
 // The data layer is mocked directly — these tests drive the controller's
-// context assembly, streaming and (non-blocking) persistence, not the SQL. The
-// join queries behind the history loaders are a data-layer concern. The
-// table stubs stand in for the columns other controllers read at module scope
+// streaming and (non-blocking) persistence, not the SQL. The table stubs stand in for the columns other controllers read at module scope
 // when createApp wires the whole app.
 vi.mock("../../src/db", async () => ({
   db: {},
@@ -68,6 +68,7 @@ vi.mock("../../src/data/conversations.data", async (importActual) => {
     findConversation: mockFindConversation,
     claimConversationTurn: mockClaimConversationTurn,
     unclaimConversationTurn: mockUnclaimConversationTurn,
+    markSessionMoved: mockMarkSessionMoved,
   };
 });
 
@@ -76,7 +77,7 @@ vi.mock("../../src/data/messages.data", async (importActual) => {
     await importActual<typeof import("../../src/data/messages.data")>();
   return {
     ...actual,
-    findCreateMessageHistory: mockFindCreateMessageHistory,
+    findLastReply: mockFindLastReply,
     persistAndUnclaimChatTurn: mockPersistAndUnclaimChatTurn,
     findConversationMessages: mockFindConversationMessages,
     deleteMessage: mockDeleteMessage,
@@ -114,7 +115,7 @@ vi.mock("../../src/files", async (importActual) => {
   };
 });
 
-// buildUserTurn is the real one: what the model is handed for an image turn is
+// buildMessage is the real one: what the model is handed for an image is
 // exactly what these tests are checking.
 vi.mock("../../src/ai/chat/ai_chat_client", async (importActual) => {
   const actual =
@@ -141,10 +142,10 @@ vi.mock("../../src/memory/chatCatalog", () => ({
 
 import { createApp } from "../../src/app";
 import { eventHub } from "../../src/sse/hub";
-import { MAX_CONTEXT_CHARS } from "../../src/controllers/messages.controller";
+import { SessionGoneError } from "../../src/ai/chat/ai_chat_client";
 import { MAX_TRANSCRIPTS } from "../../src/schema/messages.schema";
 import { originHeaders } from "../helpers/headers";
-import { type CreateMessageHistory } from "../../src/data/messages.data";
+import type { LastReply } from "../../src/data/messages.data";
 
 const conversationId = "550e8400-e29b-41d4-a716-446655440000";
 const messageId = "650e8400-e29b-41d4-a716-446655440111";
@@ -203,33 +204,14 @@ const audioLabel = {
   youtubeVideoId: null,
 };
 
-/** The image as history carries it. */
-const historyImage = { imageUploadId, mimeType: "image/png" };
-
-/** A history turn as findRecentMessagesWithContext hands it back, newest first. */
-function createMessageHistory(
-  partial: Partial<CreateMessageHistory> = {},
-): CreateMessageHistory {
-  const content = partial.content ?? "";
-  const transcripts = partial.transcripts ?? [];
-  return {
-    id: messageId,
-    role: "user",
-    createdAt: new Date(createdAt),
-    images: [],
-    ...partial,
-    content,
-    transcripts,
-    contextCharCount:
-      partial.contextCharCount ??
-      content.length +
-        transcripts.reduce(
-          (total, transcript) => total + transcript.content.length,
-          0,
-        ) +
-        transcripts.length * 2,
-  };
-}
+/** Where the model's reply leaves its session, and how chatAI says so. */
+const POINT = { program: "Claude Code", id: "session-1", at: "point-1" };
+const replyOf = (text: string, extra: object = {}) => ({
+  text,
+  session: POINT,
+  interrupted: false,
+  ...extra,
+});
 
 function messageRequestBody(body: unknown) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return body;
@@ -267,7 +249,8 @@ beforeEach(() => {
   mockUnclaimConversationTurn.mockResolvedValue(undefined);
   mockClaimAttachments.mockResolvedValue(true);
   mockUnclaimAttachments.mockResolvedValue(undefined);
-  mockFindCreateMessageHistory.mockResolvedValue([]);
+  mockFindLastReply.mockResolvedValue(null);
+  mockMarkSessionMoved.mockResolvedValue(undefined);
   mockResolveImages.mockResolvedValue([]);
   mockResolveMessageImages.mockResolvedValue(new Map());
   mockResolveImageAttachmentUrls.mockResolvedValue(new Map());
@@ -465,7 +448,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     });
 
     it("doesn't let the model search unless asked", async () => {
-      mockChatAI.mockResolvedValueOnce("Answer");
+      mockChatAI.mockResolvedValueOnce(replyOf("Answer"));
 
       const res = await postMessage({
         messageContent: "Hi",
@@ -501,7 +484,7 @@ describe("POST /conversations/:conversationId/messages", () => {
 
   describe("with a permission mode", () => {
     it("starts Claude Code in the mode the person picked, and lets them answer its prompts", async () => {
-      mockChatAI.mockResolvedValueOnce("Answer");
+      mockChatAI.mockResolvedValueOnce(replyOf("Answer"));
 
       const res = await postMessage({
         messageContent: "Hi",
@@ -521,7 +504,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     });
 
     it("leaves it to the person's settings when none is picked", async () => {
-      mockChatAI.mockResolvedValueOnce("Answer");
+      mockChatAI.mockResolvedValueOnce(replyOf("Answer"));
 
       await (
         await postMessage({ messageContent: "Hi", chosenModelId: modelId })
@@ -557,7 +540,7 @@ describe("POST /conversations/:conversationId/messages", () => {
 
     it("runs the model at it", async () => {
       offersEfforts();
-      mockChatAI.mockResolvedValueOnce("Answer");
+      mockChatAI.mockResolvedValueOnce(replyOf("Answer"));
 
       const res = await postMessage({
         messageContent: "Hi",
@@ -616,10 +599,10 @@ describe("POST /conversations/:conversationId/messages", () => {
     mockFindTranscripts.mockResolvedValueOnce(
       new Map([[audioUploadId, { content: "Transcript", label: audioLabel }]]),
     );
-    let finishGeneration!: (content: string) => void;
+    let finishGeneration!: (reply: object) => void;
     mockChatAI.mockImplementationOnce(
       () =>
-        new Promise<string>((resolve) => {
+        new Promise<object>((resolve) => {
           finishGeneration = resolve;
         }),
     );
@@ -644,13 +627,13 @@ describe("POST /conversations/:conversationId/messages", () => {
     expect(mockUnclaimAttachments).not.toHaveBeenCalled();
     expect(mockPersistAndUnclaimChatTurn).not.toHaveBeenCalled();
 
-    finishGeneration("Summary");
+    finishGeneration(replyOf("Summary"));
     expect(await response.text()).toContain("event: done");
   });
 
   it("releases reservations when persistence fails after generation", async () => {
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
-    mockChatAI.mockResolvedValueOnce("Answer");
+    mockChatAI.mockResolvedValueOnce(replyOf("Answer"));
     mockPersistAndUnclaimChatTurn.mockRejectedValueOnce(
       new Error("database unavailable"),
     );
@@ -666,11 +649,11 @@ describe("POST /conversations/:conversationId/messages", () => {
     expect(mockUnclaimConversationTurn).toHaveBeenCalled();
   });
 
-  it("reserves attachments while history is still loading", async () => {
-    const history = Promise.withResolvers<CreateMessageHistory[]>();
-    mockFindCreateMessageHistory.mockReturnValueOnce(history.promise);
+  it("reserves attachments while the last reply is still loading", async () => {
+    const lastReply = Promise.withResolvers<LastReply | null>();
+    mockFindLastReply.mockReturnValueOnce(lastReply.promise);
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
-    mockChatAI.mockResolvedValueOnce("Description");
+    mockChatAI.mockResolvedValueOnce(replyOf("Description"));
 
     const responsePromise = postMessage({
       messageContent: "Describe this",
@@ -686,7 +669,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     );
     expect(mockChatAI).not.toHaveBeenCalled();
     expect(mockUnclaimAttachments).not.toHaveBeenCalled();
-    history.resolve([]);
+    lastReply.resolve(null);
 
     const response = await responsePromise;
     expect(await response.text()).toContain("event: done");
@@ -700,8 +683,8 @@ describe("POST /conversations/:conversationId/messages", () => {
     const reservation = Promise.withResolvers<boolean>();
     mockClaimConversationTurn.mockReturnValueOnce(claim.promise);
     mockClaimAttachments.mockReturnValueOnce(reservation.promise);
-    mockFindCreateMessageHistory.mockRejectedValueOnce(
-      new Error("history unavailable"),
+    mockFindLastReply.mockRejectedValueOnce(
+      new Error("last reply unavailable"),
     );
 
     const responsePromise = postMessage({
@@ -710,9 +693,7 @@ describe("POST /conversations/:conversationId/messages", () => {
       imageUploadIds: [imageUploadId],
     });
 
-    await vi.waitFor(() =>
-      expect(mockFindCreateMessageHistory).toHaveBeenCalled(),
-    );
+    await vi.waitFor(() => expect(mockFindLastReply).toHaveBeenCalled());
     expect(mockClaimAttachments).toHaveBeenCalled();
     expect(mockUnclaimConversationTurn).not.toHaveBeenCalled();
     claim.resolve(requestClaimToken());
@@ -890,7 +871,7 @@ describe("POST /conversations/:conversationId/messages", () => {
   });
 
   it("claims the exact head submitted by the client", async () => {
-    mockChatAI.mockResolvedValueOnce("Hello world");
+    mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
 
     const res = await postMessage({
       messageContent: "Hi there",
@@ -915,7 +896,7 @@ describe("POST /conversations/:conversationId/messages", () => {
           resolveClaim = resolve;
         }),
     );
-    mockChatAI.mockResolvedValueOnce("Hello world");
+    mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
 
     const responsePromise = postMessage({
       messageContent: "Hi there",
@@ -928,7 +909,7 @@ describe("POST /conversations/:conversationId/messages", () => {
         requestClaimToken(),
       );
       expect(mockResolveImages).toHaveBeenCalled();
-      expect(mockFindCreateMessageHistory).toHaveBeenCalled();
+      expect(mockFindLastReply).toHaveBeenCalled();
     });
 
     resolveClaim(requestClaimToken());
@@ -938,8 +919,8 @@ describe("POST /conversations/:conversationId/messages", () => {
   });
 
   it("releases an acquired claim when a context read fails", async () => {
-    mockFindCreateMessageHistory.mockRejectedValueOnce(
-      new Error("history unavailable"),
+    mockFindLastReply.mockRejectedValueOnce(
+      new Error("last reply unavailable"),
     );
 
     const res = await postMessage({
@@ -1024,7 +1005,7 @@ describe("POST /conversations/:conversationId/messages", () => {
       ) => {
         await opts.onDelta("Hello ");
         await opts.onDelta("world");
-        return "Hello world";
+        return replyOf("Hello world");
       },
     );
 
@@ -1055,7 +1036,7 @@ describe("POST /conversations/:conversationId/messages", () => {
 
     expect(mockChatAI).toHaveBeenCalledWith(
       modelId,
-      [{ role: "user", content: "Hi there" }],
+      "Hi there",
       expect.objectContaining({ onDelta: expect.any(Function) }),
     );
 
@@ -1066,7 +1047,7 @@ describe("POST /conversations/:conversationId/messages", () => {
         assistantContent: "Hello world",
         chosenModelId: modelId,
         attachmentIds: [],
-        contextWindowMessageCount: 2,
+        session: POINT,
         conversationTitle: "Friendly greeting",
         claimToken: requestClaimToken(),
       }),
@@ -1077,8 +1058,97 @@ describe("POST /conversations/:conversationId/messages", () => {
     });
   });
 
+  describe("the program's own session", () => {
+    const send = () =>
+      postMessage({ messageContent: "Hi there", chosenModelId: modelId });
+    const resumeFrom = () => mockChatAI.mock.calls[0]?.[2].resumeFrom;
+
+    it("starts one for a conversation's first message", async () => {
+      mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
+
+      await (await send()).text();
+
+      expect(mockFindLastReply).toHaveBeenCalledWith(conversationId, undefined);
+      expect(resumeFrom()).toBeUndefined();
+    });
+
+    it.each([
+      ["goes on with it where it ends", true, false],
+      ["branches from the last reply when it goes past it", false, true],
+    ])("%s", async (_, atHead, branch) => {
+      mockFindLastReply.mockResolvedValueOnce({ session: POINT, atHead });
+      mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
+
+      await (await send()).text();
+
+      expect(resumeFrom()).toEqual({ point: POINT, branch });
+    });
+
+    it("hands the model the new message and nothing of the conversation", async () => {
+      mockFindLastReply.mockResolvedValueOnce({ session: POINT, atHead: true });
+      mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
+
+      await (await send()).text();
+
+      expect(mockChatAI.mock.calls[0]?.[1]).toBe("Hi there");
+      expect(mockFindConversationMessages).not.toHaveBeenCalled();
+    });
+
+    it("marks the session moved before the run, so a turn that's lost is branched past", async () => {
+      mockChatAI.mockRejectedValueOnce(new Error("provider exploded"));
+
+      await (await send()).text();
+
+      expect(mockMarkSessionMoved).toHaveBeenCalledWith(
+        conversationId,
+        requestClaimToken(),
+      );
+      expect(mockMarkSessionMoved.mock.invocationCallOrder[0]).toBeLessThan(
+        mockChatAI.mock.invocationCallOrder[0],
+      );
+    });
+
+    it("refuses another program's model, and lets go of the turn", async () => {
+      mockFindLastReply.mockResolvedValueOnce({
+        session: { ...POINT, program: "Codex" },
+        atHead: true,
+      });
+
+      const response = await send();
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        message:
+          "This chat runs on Codex. Start a new chat to use Claude Code.",
+      });
+      expect(mockChatAI).not.toHaveBeenCalled();
+      expect(mockUnclaimConversationTurn).toHaveBeenCalledOnce();
+    });
+
+    it("refuses a chat whose last reply has no session", async () => {
+      mockFindLastReply.mockResolvedValueOnce({ session: null, atHead: false });
+
+      const response = await send();
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        message: "This chat can't be continued. Start a new chat.",
+      });
+      expect(mockChatAI).not.toHaveBeenCalled();
+    });
+
+    it("says so when the program no longer has it", async () => {
+      mockChatAI.mockRejectedValueOnce(new SessionGoneError("Claude Code"));
+
+      expect(await (await send()).text()).toContain(
+        "Claude Code no longer has this chat's session. Start a new chat to continue.",
+      );
+      expect(mockPersistAndUnclaimChatTurn).not.toHaveBeenCalled();
+    });
+  });
+
   it("uses the first message as a fallback when title generation fails", async () => {
-    mockChatAI.mockResolvedValueOnce("Hello world");
+    mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
     mockGenerateTitle.mockRejectedValueOnce(new Error("title model failed"));
 
     const response = await postMessage({
@@ -1106,7 +1176,7 @@ describe("POST /conversations/:conversationId/messages", () => {
         client.abort(); // the user closes the tab mid-answer
         for (const chunk of ["w", "o", "r", "l", "d"])
           await opts.onDelta(chunk);
-        return "Hello world";
+        return replyOf("Hello world");
       },
     );
 
@@ -1130,159 +1200,6 @@ describe("POST /conversations/:conversationId/messages", () => {
     );
   });
 
-  it("replays prior history to the model, oldest first", async () => {
-    mockFindCreateMessageHistory.mockResolvedValueOnce([
-      // History arrives newest-first from the query; the controller reverses it.
-      createMessageHistory({
-        id: assistantRow.id,
-        role: "assistant",
-        content: "Old answer",
-      }),
-      createMessageHistory({
-        id: messageId,
-        role: "user",
-        content: "Old question",
-      }),
-    ]);
-    mockChatAI.mockResolvedValueOnce("Hello world");
-
-    const res = await postMessage({
-      messageContent: "Hi there",
-      chosenModelId: modelId,
-    });
-    expect(res.status).toBe(200);
-    await res.text();
-
-    expect(mockChatAI).toHaveBeenCalledWith(
-      modelId,
-      [
-        { role: "user", content: "Old question" },
-        { role: "assistant", content: "Old answer" },
-        { role: "user", content: "Hi there" },
-      ],
-      expect.objectContaining({ onDelta: expect.any(Function) }),
-    );
-  });
-
-  it("uses transcript history admitted by the data layer", async () => {
-    mockFindCreateMessageHistory.mockResolvedValueOnce([
-      createMessageHistory({
-        id: assistantRow.id,
-        content: "Newer",
-        transcripts: [{ content: "T", label: audioLabel }],
-        contextCharCount: 15,
-      }),
-    ]);
-    mockChatAI.mockResolvedValueOnce("Hello world");
-
-    const res = await postMessage({
-      messageContent: "Hi there",
-      chosenModelId: modelId,
-    });
-    expect(res.status).toBe(200);
-    await res.text();
-
-    expect(mockFindTranscripts).toHaveBeenCalledOnce();
-    expect(mockFindTranscripts).toHaveBeenCalledWith([]);
-    const [, turns] = mockChatAI.mock.calls[0];
-    expect(turns).toHaveLength(2);
-  });
-
-  it("replays images a past turn was sent with", async () => {
-    mockFindCreateMessageHistory.mockResolvedValueOnce([
-      createMessageHistory({
-        id: messageId,
-        role: "user",
-        content: "What is this?",
-        images: [historyImage],
-      }),
-    ]);
-    mockChatAI.mockResolvedValueOnce("Hello world");
-
-    const res = await postMessage({
-      messageContent: "Hi there",
-      chosenModelId: modelId,
-    });
-    expect(res.status).toBe(200);
-    await res.text();
-
-    expect(mockChatAI).toHaveBeenCalledWith(
-      modelId,
-      [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "What is this?" },
-            { type: "image", ...IMAGE_INPUT },
-          ],
-        },
-        // The new turn has no images of its own, so it stays a plain string.
-        { role: "user", content: "Hi there" },
-      ],
-      expect.objectContaining({ onDelta: expect.any(Function) }),
-    );
-  });
-
-  it("rejects a text-only model when the assembled history contains an image", async () => {
-    mockFindCreateMessageHistory.mockResolvedValueOnce([
-      createMessageHistory({
-        id: messageId,
-        role: "user",
-        content: "What is this?",
-        images: [historyImage],
-      }),
-    ]);
-    mockFindChatModel.mockResolvedValue({
-      id: modelId,
-      name: "Text only",
-      contextTokens: null,
-      acceptsImages: false,
-      released: null,
-      aliases: [],
-      replacedBy: null,
-      retires: null,
-    });
-
-    const response = await postMessage({
-      messageContent: "Hi there",
-      chosenModelId: modelId,
-    });
-
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({
-      message: "Invalid model: must accept image input",
-    });
-    expect(mockChatAI).not.toHaveBeenCalled();
-    expect(mockPersistAndUnclaimChatTurn).not.toHaveBeenCalled();
-    expect(mockUnclaimConversationTurn).toHaveBeenCalledWith(
-      conversationId,
-      requestClaimToken(),
-    );
-  });
-
-  it("uses budgeted history from the data layer and caps the response", async () => {
-    const long = "x".repeat(Math.floor(MAX_CONTEXT_CHARS / 3));
-    mockFindCreateMessageHistory.mockResolvedValueOnce([
-      createMessageHistory({ role: "user", content: `newest ${long}` }),
-      createMessageHistory({ role: "assistant", content: `middle ${long}` }),
-    ]);
-    mockChatAI.mockResolvedValueOnce("Hello world");
-
-    const res = await postMessage({
-      messageContent: "Hi there",
-      chosenModelId: modelId,
-    });
-    expect(res.status).toBe(200);
-    await res.text();
-
-    const [, turns] = mockChatAI.mock.calls[0];
-    const labels = turns.map((t: { content: string }) => t.content.slice(0, 6));
-    expect(labels).toEqual(["middle", "newest", "Hi the"]);
-    expect(mockPersistAndUnclaimChatTurn).toHaveBeenCalledWith(
-      expect.objectContaining({ contextWindowMessageCount: 4 }),
-    );
-  });
-
   describe("with transcript attachments", () => {
     const firstAudioUploadId = "950e8400-e29b-41d4-a716-446655440444";
     const secondAudioUploadId = "a50e8400-e29b-41d4-a716-446655440555";
@@ -1299,7 +1216,7 @@ describe("POST /conversations/:conversationId/messages", () => {
           ],
         ]),
       );
-      mockChatAI.mockResolvedValueOnce("Hello world");
+      mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
 
       const response = await postMessage({
         messageContent: "Compare these",
@@ -1312,15 +1229,10 @@ describe("POST /conversations/:conversationId/messages", () => {
       expect(mockChatAI).toHaveBeenCalledWith(
         modelId,
         [
-          {
-            role: "user",
-            content: [
-              `<transcript name="talk.mp3" source="audio file">\n${firstTranscript}\n</transcript>`,
-              `<transcript name="talk.mp3" source="audio file">\n${secondTranscript}\n</transcript>`,
-              "Compare these",
-            ].join("\n\n"),
-          },
-        ],
+          `<transcript name="talk.mp3" source="audio file">\n${firstTranscript}\n</transcript>`,
+          `<transcript name="talk.mp3" source="audio file">\n${secondTranscript}\n</transcript>`,
+          "Compare these",
+        ].join("\n\n"),
         expect.objectContaining({ onDelta: expect.any(Function) }),
       );
       await vi.waitFor(() =>
@@ -1337,37 +1249,7 @@ describe("POST /conversations/:conversationId/messages", () => {
       ]);
     });
 
-    it("replays all transcripts from a past turn", async () => {
-      mockFindCreateMessageHistory.mockResolvedValueOnce([
-        createMessageHistory({
-          id: messageId,
-          role: "user",
-          content: "Compare these",
-          transcripts: [
-            { content: firstTranscript, label: audioLabel },
-            { content: secondTranscript, label: audioLabel },
-          ],
-        }),
-      ]);
-      mockChatAI.mockResolvedValueOnce("Hello world");
-
-      const response = await postMessage({
-        messageContent: "What do they have in common?",
-        chosenModelId: modelId,
-      });
-      expect(response.status).toBe(200);
-      await response.text();
-
-      const [, turns] = mockChatAI.mock.calls[0];
-      expect(turns[0].content).toContain(firstTranscript);
-      expect(turns[0].content).toContain(secondTranscript);
-      expect(turns[0].content.indexOf(firstTranscript)).toBeLessThan(
-        turns[0].content.indexOf(secondTranscript),
-      );
-    });
-
-    // A guard on the request, before the claim or any context read: the
-    // budget below is what limits the prompt.
+    // A guard on the request, before the claim or any read.
     it("rejects more transcripts than one message may carry, before any database work", async () => {
       const audioUploadIds = Array.from(
         { length: MAX_TRANSCRIPTS + 1 },
@@ -1442,66 +1324,6 @@ describe("POST /conversations/:conversationId/messages", () => {
       expect(mockPersistAndUnclaimChatTurn).not.toHaveBeenCalled();
       expect(mockUnclaimConversationTurn).toHaveBeenCalledTimes(1);
     });
-
-    it("refuses combined transcript content past the context budget", async () => {
-      const oversizedTranscript = "x".repeat(MAX_CONTEXT_CHARS);
-      mockFindTranscripts.mockResolvedValueOnce(
-        new Map([
-          [
-            firstAudioUploadId,
-            { content: oversizedTranscript, label: audioLabel },
-          ],
-        ]),
-      );
-
-      const response = await postMessage({
-        messageContent: "Summarise this",
-        chosenModelId: modelId,
-        audioUploadIds: [firstAudioUploadId],
-      });
-      expect(response.status).toBe(413);
-      expect(await response.json()).toEqual({
-        message: "Message is too long for one message",
-        maxChars: MAX_CONTEXT_CHARS,
-        chars: expect.any(Number),
-      });
-      expect(mockChatAI).not.toHaveBeenCalled();
-      expect(mockUnclaimConversationTurn).toHaveBeenCalledTimes(1);
-    });
-
-    it("passes every current transcript to history admission", async () => {
-      const long = "x".repeat(Math.floor(MAX_CONTEXT_CHARS / 3));
-      const transcript = "y".repeat(MAX_CONTEXT_CHARS / 2);
-      mockFindTranscripts.mockResolvedValueOnce(
-        new Map([
-          [firstAudioUploadId, { content: transcript, label: audioLabel }],
-        ]),
-      );
-      mockFindCreateMessageHistory.mockResolvedValueOnce([
-        createMessageHistory({ role: "user", content: `newest ${long}` }),
-      ]);
-      mockChatAI.mockResolvedValueOnce("Hello world");
-
-      const response = await postMessage({
-        messageContent: "Summarise this",
-        chosenModelId: modelId,
-        audioUploadIds: [firstAudioUploadId],
-      });
-      expect(response.status).toBe(200);
-      await response.text();
-
-      const [, turns] = mockChatAI.mock.calls[0];
-      expect(turns).toHaveLength(2);
-      expect(turns[0].content.slice(0, 6)).toBe("newest");
-      expect(mockFindCreateMessageHistory).toHaveBeenCalledWith({
-        conversationId,
-        newMessageContentCharCount: "Summarise this".length,
-        newTranscriptUploadIds: [firstAudioUploadId],
-        maximumContextCharCount: MAX_CONTEXT_CHARS,
-        maximumMessageCount: 49,
-        maximumImageCount: 8,
-      });
-    });
   });
 
   it("emits an SSE error event and persists nothing when the model fails", async () => {
@@ -1526,26 +1348,9 @@ describe("POST /conversations/:conversationId/messages", () => {
     );
   });
 
-  it("leaves history the image cap less the new turn's images", async () => {
-    mockResolveImages.mockResolvedValueOnce([resolvedImage]);
-    mockChatAI.mockResolvedValueOnce("Hello world");
-
-    const res = await postMessage({
-      messageContent: "Hi there",
-      chosenModelId: modelId,
-      imageUploadIds: [imageUploadId],
-    });
-    expect(res.status).toBe(200);
-    await res.text();
-
-    expect(mockFindCreateMessageHistory).toHaveBeenCalledWith(
-      expect.objectContaining({ maximumImageCount: 7 }),
-    );
-  });
-
   it("sends attachments as vision input and links them to the user turn", async () => {
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
-    mockChatAI.mockResolvedValueOnce("Hello world");
+    mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
 
     const res = await postMessage({
       messageContent: "Hi there",
@@ -1559,13 +1364,8 @@ describe("POST /conversations/:conversationId/messages", () => {
     expect(mockChatAI).toHaveBeenCalledWith(
       modelId,
       [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "Hi there" },
-            { type: "image", ...IMAGE_INPUT },
-          ],
-        },
+        { type: "text", text: "Hi there" },
+        { type: "image", ...IMAGE_INPUT },
       ],
       expect.objectContaining({ onDelta: expect.any(Function) }),
     );
@@ -1597,12 +1397,7 @@ describe("POST /conversations/:conversationId/messages", () => {
     const audioUploadId = "950e8400-e29b-41d4-a716-446655440444";
     mockResolveImages.mockResolvedValueOnce([]);
     mockFindTranscripts.mockResolvedValueOnce(
-      new Map([
-        [
-          audioUploadId,
-          { content: "x".repeat(MAX_CONTEXT_CHARS + 1), label: audioLabel },
-        ],
-      ]),
+      new Map([[audioUploadId, { content: "Transcript", label: audioLabel }]]),
     );
 
     const res = await postMessage({
@@ -1698,18 +1493,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
   };
 
   it("validates, rewinds under its own claim, and streams a new turn", async () => {
-    mockFindCreateMessageHistory.mockResolvedValueOnce([
-      createMessageHistory({
-        id: assistantRow.id,
-        role: "assistant",
-        content: "Earlier answer",
-      }),
-      createMessageHistory({
-        id: "450e8400-e29b-41d4-a716-446655440999",
-        role: "user",
-        content: "Earlier question",
-      }),
-    ]);
+    mockFindLastReply.mockResolvedValueOnce({ session: POINT, atHead: false });
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
     mockFindTranscripts.mockResolvedValueOnce(
       new Map([
@@ -1729,7 +1513,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
         options: { onDelta: (delta: string) => void | Promise<void> },
       ) => {
         await options.onDelta("Replacement answer");
-        return "Replacement answer";
+        return replyOf("Replacement answer");
       },
     );
 
@@ -1750,13 +1534,8 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
       }),
     );
 
-    // The history stops before the edited message.
-    expect(mockFindCreateMessageHistory).toHaveBeenCalledWith(
-      expect.objectContaining({
-        conversationId,
-        beforeMessageId: messageId,
-      }),
-    );
+    // It goes on from the reply before the edited message.
+    expect(mockFindLastReply).toHaveBeenCalledWith(conversationId, messageId);
     // One claim serves the whole request, the rewind included.
     const claimToken = mockClaimConversationTurn.mock.calls[0][2];
     expect(mockClaimConversationTurn).toHaveBeenCalledWith(
@@ -1774,20 +1553,13 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
     expect(mockChatAI).toHaveBeenCalledWith(
       modelId,
       [
-        { role: "user", content: "Earlier question" },
-        { role: "assistant", content: "Earlier answer" },
         {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: `<transcript name="talk.mp3" source="audio file">\nEdited transcript\n</transcript>\n\nUpdated question`,
-            },
-            { type: "image", ...IMAGE_INPUT },
-          ],
+          type: "text",
+          text: `<transcript name="talk.mp3" source="audio file">\nEdited transcript\n</transcript>\n\nUpdated question`,
         },
+        { type: "image", ...IMAGE_INPUT },
       ],
-      expect.objectContaining({ onDelta: expect.any(Function) }),
+      expect.objectContaining({ resumeFrom: { point: POINT, branch: true } }),
     );
     // The replacement is stored like any other turn.
     expect(mockPersistAndUnclaimChatTurn).toHaveBeenCalledWith(
@@ -1800,9 +1572,9 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
       }),
     );
     // Validated first, rewound second, only then the model.
-    expect(
-      mockFindCreateMessageHistory.mock.invocationCallOrder[0],
-    ).toBeLessThan(mockDeleteMessage.mock.invocationCallOrder[0]);
+    expect(mockFindLastReply.mock.invocationCallOrder[0]).toBeLessThan(
+      mockDeleteMessage.mock.invocationCallOrder[0],
+    );
     expect(mockDeleteMessage.mock.invocationCallOrder[0]).toBeLessThan(
       mockChatAI.mock.invocationCallOrder[0],
     );
@@ -1810,6 +1582,7 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
 
   it("reserves the edit's attachments, as a new message does", async () => {
     mockResolveImages.mockResolvedValueOnce([resolvedImage]);
+    mockChatAI.mockResolvedValueOnce(replyOf("Answer"));
 
     const response = await patchMessage({
       ...edit,
@@ -1911,53 +1684,6 @@ describe("PATCH /conversations/:conversationId/messages/:messageId", () => {
     expect(await response.json()).toEqual({ message: "Attachment not found" });
     expect(mockDeleteMessage).not.toHaveBeenCalled();
   });
-
-  it("does not rewind when retained history needs image input", async () => {
-    mockFindCreateMessageHistory.mockResolvedValueOnce([
-      createMessageHistory({
-        id: messageId,
-        role: "user",
-        content: "What is this?",
-        images: [historyImage],
-      }),
-    ]);
-    mockFindChatModel.mockResolvedValue({
-      id: modelId,
-      name: "Text only",
-      contextTokens: null,
-      acceptsImages: false,
-      released: null,
-      aliases: [],
-      replacedBy: null,
-      retires: null,
-    });
-
-    const response = await patchMessage(edit);
-
-    expect(response.status).toBe(400);
-    expect(mockDeleteMessage).not.toHaveBeenCalled();
-    expect(mockUnclaimConversationTurn).toHaveBeenCalledOnce();
-  });
-
-  it("does not rewind when the edited turn exceeds the context budget", async () => {
-    mockFindTranscripts.mockResolvedValueOnce(
-      new Map([
-        [
-          audioUploadId,
-          { content: "x".repeat(MAX_CONTEXT_CHARS), label: audioLabel },
-        ],
-      ]),
-    );
-
-    const response = await patchMessage({
-      ...edit,
-      audioUploadIds: [audioUploadId],
-    });
-
-    expect(response.status).toBe(413);
-    expect(mockDeleteMessage).not.toHaveBeenCalled();
-    expect(mockUnclaimConversationTurn).toHaveBeenCalledOnce();
-  });
 });
 
 describe("stopping a reply", () => {
@@ -2031,6 +1757,26 @@ describe("stopping a reply", () => {
     );
   });
 
+  it("saves a reply its program ended itself, and where that left the session", async () => {
+    mockChatAI.mockResolvedValueOnce(replyOf("Hello ", { interrupted: true }));
+
+    expect(await (await sendTurn()).text()).toContain('"stopped":true');
+    expect(mockPersistAndUnclaimChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assistantContent: "Hello ",
+        stopped: true,
+        session: POINT,
+      }),
+    );
+  });
+
+  it("saves nothing when its program ended it before any reply", async () => {
+    mockChatAI.mockResolvedValueOnce(replyOf("", { interrupted: true }));
+
+    expect(await (await sendTurn()).text()).toContain("event: cancelled");
+    expect(mockPersistAndUnclaimChatTurn).not.toHaveBeenCalled();
+  });
+
   it("saves nothing, and lets go of the turn, when stopped before any reply", async () => {
     modelThatWaits([]);
 
@@ -2069,100 +1815,5 @@ describe("stopping a reply", () => {
 
   it("says there's nothing to stop when no reply is being written", async () => {
     expect((await stopReply()).status).toBe(404);
-  });
-});
-
-describe("DELETE /conversations/:conversationId/messages/:messageId", () => {
-  it("deletes the message", async () => {
-    mockDeleteMessage.mockResolvedValueOnce({
-      status: "deleted",
-      ids: [messageId],
-      imageUploadIds: [],
-      lastMessageId: null,
-    });
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: originHeaders(),
-      },
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ message: "Message deleted" });
-  });
-
-  it("removes the message's images from the bucket", async () => {
-    mockDeleteMessage.mockResolvedValueOnce({
-      status: "deleted",
-      ids: [messageId, assistantRow.id],
-      imageUploadIds: [imageUploadId, "another-upload"],
-      lastMessageId: null,
-    });
-
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: originHeaders(),
-      },
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockDeleteFiles).toHaveBeenCalledWith([
-      { kind: "image", uploadId: imageUploadId },
-      { kind: "image", uploadId: "another-upload" },
-    ]);
-  });
-
-  it("returns 404 when the message does not exist", async () => {
-    mockDeleteMessage.mockResolvedValueOnce(null);
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: originHeaders(),
-      },
-    );
-    expect(res.status).toBe(404);
-  });
-
-  it("returns 409 without deleting files while a response is active", async () => {
-    mockDeleteMessage.mockResolvedValueOnce({ status: "active" });
-
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/${messageId}`,
-      {
-        method: "DELETE",
-        headers: originHeaders(),
-      },
-    );
-
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({
-      message: "A response is already in progress",
-    });
-    expect(mockDeleteFiles).not.toHaveBeenCalled();
-  });
-
-  it("rejects a non-uuid message id with 400", async () => {
-    const res = await (
-      await createApp()
-    ).request(
-      `http://localhost/conversations/${conversationId}/messages/not-a-uuid`,
-      {
-        method: "DELETE",
-        headers: originHeaders(),
-      },
-    );
-    expect(res.status).toBe(400);
-    expect(mockDeleteMessage).not.toHaveBeenCalled();
   });
 });

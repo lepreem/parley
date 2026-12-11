@@ -11,21 +11,27 @@ import type {
 import { withTimeout } from "@parley/server-kit/runtime/withTimeout";
 import { getBaseEnv } from "../../env";
 import {
-  CHAT_INSTRUCTIONS,
-  conversationAsOneMessage,
+  INTERRUPT_GRACE_MS,
   parseJsonLine,
+  partsOf,
   programEnv,
+  SessionGoneError,
   type AskPermission,
   type ChatAdapter,
+  type ChatReply,
   type ChatRunOptions,
-  type ChatTurn,
+  type NewMessage,
   type PermissionAnswer,
+  type ResumeFrom,
 } from "./chatAdapter";
 
 /**
  * Chat on the user's own Claude Code: each call is one `claude --print` run,
- * which answers on the user's plan rather than on an API key.
+ * which answers on the user's plan rather than on an API key. A conversation
+ * is one Claude Code session, which each run goes on with.
  */
+
+const NAME = "Claude Code";
 
 /** Claude Code couldn't answer; the message is what it said went wrong. */
 class ClaudeCodeError extends Error {
@@ -63,9 +69,9 @@ type ContentBlock =
       source: { type: "base64"; media_type: string; data: string };
     };
 
-/** The conversation as the content of the one message Claude Code takes. */
-function promptOf(turns: readonly ChatTurn[]): ContentBlock[] {
-  return conversationAsOneMessage(turns).map((part) =>
+/** The message as Claude Code takes it. */
+function contentOf(message: NewMessage): ContentBlock[] {
+  return partsOf(message).map((part) =>
     part.type === "text"
       ? part
       : {
@@ -199,7 +205,7 @@ async function askAbout(
   }
   const answer: PermissionAnswer = await askPermission(
     {
-      program: "Claude Code",
+      program: NAME,
       toolName,
       detail: detailOf(toolName, input),
       always: alwaysOf(suggestions),
@@ -237,10 +243,24 @@ const STREAM_ARGS = [
 ];
 
 /**
+ * `--resume-session-at` isn't in Claude Code's help, though its Agent SDK has it
+ * (`resumeSessionAt`), so only a branch uses it.
+ */
+function resumeArgs(resumeFrom: ResumeFrom | undefined) {
+  if (!resumeFrom) return [];
+  const { point, branch } = resumeFrom;
+  return [
+    "--resume",
+    point.id,
+    ...(branch ? ["--resume-session-at", point.at, "--fork-session"] : []),
+  ];
+}
+
+/**
  * A chat turn runs the user's Claude Code as they've set it up: their settings,
  * permissions, CLAUDE.md, MCP servers and hooks decide what it can do, as they
- * would in their terminal. The app adds only what it needs to carry the
- * conversation, and what the person picked in the app for this message.
+ * would in their terminal. The app adds only which session to go on with, and
+ * what the person picked in the app for this message.
  *
  * With --print nothing can answer a permission prompt, so a tool their settings
  * don't already allow is refused, unless the app takes the prompts over the
@@ -249,6 +269,7 @@ const STREAM_ARGS = [
  */
 function chatArgs(
   model: string,
+  resumeFrom: ResumeFrom | undefined,
   effort: ReasoningEffort | undefined,
   webSearch: boolean,
   asksPermission: boolean,
@@ -259,8 +280,7 @@ function chatArgs(
     ...STREAM_ARGS,
     "--model",
     model,
-    "--append-system-prompt",
-    CHAT_INSTRUCTIONS,
+    ...resumeArgs(resumeFrom),
     webSearch ? "--allowedTools" : "--disallowedTools",
     "WebSearch",
     // It has no "none": turning thinking off is an environment variable.
@@ -310,6 +330,13 @@ type OutputLine =
   | {
       type: "stream_event";
       event: { type: string; delta?: { type: string; text?: string } };
+    }
+  | {
+      type: "assistant";
+      uuid?: string;
+      session_id?: string;
+      /** Set on a subagent's messages, which aren't the session's own. */
+      parent_tool_use_id?: string | null;
     }
   | { type: "user"; tool_use_result?: { results?: unknown } }
   | { type: "result"; is_error: boolean; result?: string }
@@ -393,26 +420,42 @@ type RunSettings = {
   cwd: string;
   env: NodeJS.ProcessEnv;
   abortSignal: AbortSignal;
+  /**
+   * Aborting interrupts the run, as Esc does in a terminal, so Claude Code ends
+   * its turn and records what it had. Otherwise aborting just kills it.
+   */
+  interruptible: boolean;
   onText: (text: string) => void | Promise<void>;
   onSource: (url: unknown, title: unknown) => void;
   askPermission: AskPermission | undefined;
 };
 
 /**
- * Runs `claude` with the conversation as its one message, passing each piece
- * of the answer's text to `onText` as it arrives, and resolving with the whole
- * answer. Aborting `abortSignal` kills the run and rejects with its reason.
+ * Runs `claude` with one message, passing each piece of the answer's text to
+ * `onText` as it arrives, and resolving with the whole answer. A run that's
+ * aborted and not interrupted in time is killed, and rejects with the signal's
+ * reason.
  */
 async function run(
-  turns: readonly ChatTurn[],
-  { args, cwd, env, abortSignal, onText, onSource, askPermission }: RunSettings,
-): Promise<string> {
+  message: NewMessage,
+  {
+    args,
+    cwd,
+    env,
+    abortSignal,
+    interruptible,
+    onText,
+    onSource,
+    askPermission,
+  }: RunSettings,
+): Promise<ChatReply> {
+  if (abortSignal.aborted) throw abortSignal.reason;
   const child = spawn(getBaseEnv().CLAUDE_PATH, args, {
     windowsHide: true,
     cwd,
     stdio: ["pipe", "pipe", "pipe"],
     env,
-    signal: abortSignal,
+    ...(interruptible ? {} : { signal: abortSignal }),
   });
 
   // A run that can't start, or is killed, reports why here; it still closes.
@@ -427,16 +470,29 @@ async function run(
   child.stdin.on("error", () => {});
   const prompt = `${JSON.stringify({
     type: "user",
-    message: { role: "user", content: promptOf(turns) },
+    message: { role: "user", content: contentOf(message) },
   })}\n`;
-  // A run that may ask for permission reads its answers from the same input,
-  // so it stays open until the run's result is in.
-  if (askPermission) child.stdin.write(prompt);
+  // Permission answers and an interrupt go to a run over the same input, so it
+  // stays open until the run's result is in.
+  if (askPermission || interruptible) child.stdin.write(prompt);
   else child.stdin.end(prompt);
+  let grace: NodeJS.Timeout | undefined;
+  const interrupt = () => {
+    if (!child.stdin.writableEnded) {
+      child.stdin.write(
+        `${JSON.stringify({ type: "control_request", request_id: "interrupt", request: { subtype: "interrupt" } })}\n`,
+      );
+    }
+    grace = setTimeout(() => child.kill(), INTERRUPT_GRACE_MS);
+  };
+  if (interruptible) {
+    abortSignal.addEventListener("abort", interrupt, { once: true });
+  }
   /** The prompts Claude Code is waiting on, by request. */
   const waiting = new Map<string, AbortController>();
 
   let answer = "";
+  let session: ChatReply["session"] = null;
   let result: Extract<OutputLine, { type: "result" }> | undefined;
   /** A tool ran since the last text, so the next is a new paragraph. */
   let afterTool = false;
@@ -453,6 +509,10 @@ async function run(
         answerControlRequest(child.stdin, output, askPermission, waiting);
       } else if (output.type === "control_cancel_request") {
         waiting.get(output.request_id)?.abort();
+      } else if (output.type === "assistant") {
+        if (!output.parent_tool_use_id && output.uuid && output.session_id) {
+          session = { program: NAME, id: output.session_id, at: output.uuid };
+        }
       } else if (output.type === "user") {
         readSources(output.tool_use_result?.results, onSource);
       } else if (
@@ -474,18 +534,27 @@ async function run(
     }
     const code = await closed;
 
-    if (abortSignal.aborted) throw abortSignal.reason;
+    if (abortSignal.aborted && !(interruptible && result)) {
+      throw abortSignal.reason;
+    }
     if (failure) throw failure;
+    if (stderr.includes("No conversation found with session ID")) {
+      throw new SessionGoneError(NAME);
+    }
     if (!result) {
       throw new ClaudeCodeError(
         stderr.trim() || `claude exited with code ${code}`,
       );
     }
-    if (result.is_error) {
+    // An interrupted turn ends in an error of its own.
+    const interrupted = result.is_error && abortSignal.aborted;
+    if (result.is_error && !interrupted) {
       throw new ClaudeCodeError(result.result || "Claude Code failed");
     }
-    return answer;
+    return { text: answer, session, interrupted };
   } finally {
+    abortSignal.removeEventListener("abort", interrupt);
+    clearTimeout(grace);
     // Whatever stopped reading the answer, the run doesn't outlive it, and
     // nobody is left being asked on its behalf.
     for (const controller of waiting.values()) controller.abort();
@@ -495,13 +564,14 @@ async function run(
 
 function chat(
   model: string,
-  turns: readonly ChatTurn[],
+  message: NewMessage,
   options: ChatRunOptions,
-): Promise<string> {
+): Promise<ChatReply> {
   const { settings, mode } = carriedGrants(options.carried);
-  return run(turns, {
+  return run(message, {
     args: chatArgs(
       model,
+      options.resumeFrom,
       options.effort,
       options.webSearch,
       !!options.askPermission,
@@ -509,10 +579,11 @@ function chat(
       options.permissionMode ?? mode,
       settings,
     ),
-    // Where a terminal opens.
+    // Where a terminal opens. Claude Code keeps sessions by folder.
     cwd: homedir(),
     env: claudeEnv(options.effort),
     abortSignal: options.abortSignal,
+    interruptible: true,
     onText: options.onText,
     onSource: options.onSource,
     askPermission: options.askPermission,
@@ -708,7 +779,7 @@ async function listModels(signal: AbortSignal): Promise<ChatModel[]> {
 const LIST_TIMEOUT_MS = 30 * 1000; // 30 seconds
 
 export const claudeCode: ChatAdapter = {
-  name: "Claude Code",
+  name: NAME,
   serves: (modelId) => offeredIds.has(modelId),
 
   async connect() {
@@ -742,14 +813,17 @@ export const claudeCode: ChatAdapter = {
 
   chat,
 
-  helper: (model, instructions, prompt, { abortSignal, effort }) =>
-    run([{ role: "user", content: prompt }], {
+  async helper(model, instructions, prompt, { abortSignal, effort }) {
+    const { text } = await run(prompt, {
       args: helperArgs(model, instructions, effort),
       cwd: tmpdir(),
       env: claudeEnv(effort),
       abortSignal,
+      interruptible: false,
       onText: () => {},
       onSource: () => {},
       askPermission: undefined,
-    }),
+    });
+    return text;
+  },
 };
