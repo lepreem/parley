@@ -3,7 +3,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
+import { HTTPException } from "hono/http-exception";
+import { logger } from "@parley/server-kit/runtime/logger";
 import { cors } from "hono/cors";
 import { csrf } from "hono/csrf";
 import { getApiEnv } from "./env";
@@ -17,6 +20,13 @@ import { isAllowedOrigin } from "./allowedHosts";
 import { EVERYONE, eventHub } from "./sse/hub";
 
 import { verifyApiServices } from "./startup";
+
+/**
+ * The most any JSON request may send: a message is at most 50k characters.
+ * Files come through the upload and dictation routes, which set their own.
+ */
+const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
+const OWN_LIMIT_PATHS = ["/upload/", "/speech/"];
 
 export async function createApp() {
   const env = getApiEnv();
@@ -42,6 +52,28 @@ export async function createApp() {
   // covered by tests, because buffering the reply stream would be invisible
   // here and obvious to every user.
   app.use("*", compress());
+  // Without a limit a request body is read whole into memory, however large.
+  const requestBodyLimit = bodyLimit({
+    maxSize: MAX_REQUEST_BODY_BYTES,
+    onError: (c) => c.json({ message: "Request body is too large" }, 413),
+  });
+  app.use("*", (c, next) =>
+    OWN_LIMIT_PATHS.some((prefix) => c.req.path.startsWith(prefix))
+      ? next()
+      : requestBodyLimit(c, next),
+  );
+
+  // Every other answer the client gets is JSON with a `message`; an error no
+  // handler caught is one too, and goes through the logger rather than
+  // Hono's console.error. An HTTPException carries its own response.
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    logger.error("Unhandled request error", error, {
+      method: c.req.method,
+      path: c.req.path,
+    });
+    return c.json({ message: "Internal server error" }, 500);
+  });
 
   await verifyApiServices();
 
@@ -60,6 +92,19 @@ export async function createApp() {
   const clientDir = path.resolve(env.CLIENT_DIR);
   const indexPath = path.join(clientDir, "index.html");
   if (existsSync(indexPath)) {
+    // Vite names each file under /assets after a hash of its contents, so a
+    // changed file arrives under a new name and a browser can keep these for
+    // good. The page has no hash in its name, so a browser checks it every
+    // time, or it would stay on the old page, and old assets, after an update.
+    app.use("*", async (c, next) => {
+      await next();
+      if (!c.res.ok) return;
+      if (c.req.path.startsWith("/assets/")) {
+        c.header("Cache-Control", "public, max-age=31536000, immutable");
+      } else if (c.res.headers.get("Content-Type")?.startsWith("text/html")) {
+        c.header("Cache-Control", "no-cache");
+      }
+    });
     // The client's own routes are pages rather than files. Only those: any
     // other path is the API's, and one it doesn't have is a 404. Ahead of
     // the static files, which would answer the root with the unmarked page.

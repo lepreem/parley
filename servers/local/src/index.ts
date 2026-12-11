@@ -13,7 +13,10 @@ import { logger } from "@parley/server-kit/runtime/logger";
 import { handleTranscribeJob } from "./transcription/transcribeJob";
 import { handleYoutubeFetch } from "./transcription/youtubeFetch";
 
+import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
+import { closeServer } from "@parley/server-kit/runtime/closeServer";
+import * as memory from "./memory";
 import { createApp } from "./app";
 import { forPhone, forThisMachine, receivePhoneAccess } from "./allowedHosts";
 
@@ -85,33 +88,44 @@ mq.consume(mq.queues.CAPTION_TRANSCRIPT, handleTranscribeJob, {
 });
 
 /**
- * Stop taking work, then let go of the connections.
+ * Stop taking work, stop what's running, then let go of the connections.
+ *
+ * The servers stop listening first, so nothing starts that the exit would cut
+ * off. Requests they already have are answered.
+ *
+ * Quitting the app stops the replies being written, as the stop button would:
+ * the program ends its turn and records what it had, which is saved, marked
+ * stopped, and the conversation is free. Exiting mid-reply would lose the
+ * question and leave the conversation refusing messages until the claim's
+ * lease ran out. The desktop app waits 20 seconds before it kills the server;
+ * a stopped program gets five to end its turn.
  *
  * The transcription in progress gets the grace period to finish rather than
  * running again from the start. Abandoning it would still be correct: the
  * next startup queues every unfinished job again, so a transcription that
  * outlasts the grace period simply runs again.
- *
- * A reply streaming when this fires is not lost: the model run is deliberately
- * decoupled from the response stream, so the turn still completes and is
- * stored, and the client refetches it. The conversation claim it holds is
- * covered by its lease, so even a hard kill frees the conversation rather than
- * locking it.
  */
 onShutdown(
   async () => {
-    await mq.stopConsuming();
-    // An open event stream would hold the server open until it ended.
-    await eventHub.close();
-    await Promise.all(
-      [server, phoneServer].map(
-        (open) =>
-          new Promise<void>((resolve) => {
-            if (open) open.close(() => resolve());
-            else resolve();
-          }),
+    const serversClosed = Promise.all(
+      [server, phoneServer].map((open) =>
+        open ? closeServer(open as Server) : undefined,
       ),
     );
+    memory.repliesInProgress.stopAllAfter(0);
+    await Promise.all([
+      mq.stopConsuming(),
+      // Not left to the servers closing: a reply whose page has gone holds no
+      // connection.
+      memory.repliesInProgress.whenIdle(),
+    ]);
+    // After the work, so a page still open hears how it ended. An open event
+    // stream would hold the server open until it ended.
+    await eventHub.close();
+    await serversClosed;
+    // A request still being prepared when the wait above ended, whose page
+    // then went.
+    await memory.repliesInProgress.whenIdle();
     await closeDb();
   },
   { graceMs: 30_000 },

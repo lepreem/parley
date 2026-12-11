@@ -319,12 +319,13 @@ export async function unclaimAndResetAudioJob(
 }
 
 /** `error` is shown to the user, so it says what happened, not how. */
+/** False when the claim was no longer this attempt's, so nothing changed. */
 export async function failAudioJob(
   audioUploadId: UploadId,
   claimToken: string,
   error: string,
 ) {
-  await db
+  const [row] = await db
     .update(AudioTranscriptionJobs)
     .set({ status: "failed", error })
     .where(
@@ -333,7 +334,9 @@ export async function failAudioJob(
         eq(AudioTranscriptionJobs.status, "processing"),
         eq(AudioTranscriptionJobs.claimToken, claimToken),
       ),
-    );
+    )
+    .returning({ audioUploadId: AudioTranscriptionJobs.audioUploadId });
+  return Boolean(row);
 }
 
 /**
