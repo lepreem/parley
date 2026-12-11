@@ -68,7 +68,7 @@ export const avatarColorEnum = pgEnum("avatar_color", AVATAR_COLORS);
 export const users = pgTable(
   "users",
   {
-    // WorkOS user id (eg "user_01...")
+    // A WorkOS user id ("user_01..."), or a guest's ("guest_<uuid>").
     id: text("id").primaryKey(),
 
     // The picture they picked. Null until they pick one: they see the default
@@ -149,7 +149,6 @@ export const AudioTranscriptionJobs = pgTable(
     // reused for the same video rather than transcribed again.
     youtubeVideoId: text("youtube_video_id"),
     status: jobStatusEnum("status").notNull().default("queued"),
-    // queued | processing | completed | failed
     error: text("error"),
     // RabbitMQ redelivers an unACKed message after its consumer connection closes,
     // but that worker may still finish its AI call after a network split. Every

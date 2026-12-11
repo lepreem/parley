@@ -48,10 +48,7 @@ export function getJwksUrl() {
  */
 export async function startSignIn() {
   return client.userManagement.getAuthorizationUrlWithPKCE({
-    // Specify that we'd like AuthKit to handle the authentication flow
     provider: "authkit",
-
-    // The callback endpoint that WorkOS will redirect to after a user authenticates
     redirectUri: WORKOS_REDIRECT_URI,
     clientId: getEnv().WORKOS_CLIENT_ID,
   });

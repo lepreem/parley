@@ -23,8 +23,8 @@ export function validateReqBody<T extends Record<string, unknown>>(
 ) {
   return createMiddleware(async (c, next) => {
     const body = await c.req.json().catch(() => null);
-    // safeParseAsync (not safeParse) so schemas with async refinements — e.g.
-    // youtubeUploadSchema validating models via validateModel — work here too.
+    // safeParseAsync (not safeParse) so schemas with async refinements, like
+    // the message schema's, work here too.
     const result = await schema.safeParseAsync(body);
     if (!result.success) {
       // Surface the schema's own message (e.g. "Not a valid YouTube URL"); a

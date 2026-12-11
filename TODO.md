@@ -1,7 +1,6 @@
 # To do
 
-Open work on the cloud server, checked against the code on 2026-10-23.
-Paths are under `servers/cloud/backend/`.
+Open work on the cloud server. Paths are under `servers/cloud/backend/`.
 
 ## Projects: next steps
 
@@ -66,8 +65,9 @@ to first token (median 1.76 s) far ahead of everything the server does.
   sweep, 3 to 4 hours. At 30 mints per 15 minutes, one user can park ~18 GB.
   Cap a user's pending uploads.
 - History images are signed before the model's image support is checked
-  (`prepareTurn`), so a text-only model with stale images costs a storage call,
-  and a storage failure there is a 500 instead of the 400.
+  (`read` in `src/chat/turn.ts`, ahead of `planTurn`), so a text-only model
+  with stale images costs a storage call, and a storage failure there is a 500
+  instead of the 400.
 
 ## Say whether a YouTube video is free before it's added
 
@@ -131,10 +131,12 @@ and the database pool. What's left:
   (`api-2`, with its own alias), both listed as upstreams in
   `deploy/parley.caddy`, and `API_INSTANCES=2`. Check the VPS has the memory
   for another 768 MB.
-- **The old captions queue.** `yt_fetch_captions` was replaced by
-  `yt_fetch_captions_single_consumer`. Delete the old one from each broker
-  right after this deploys, whatever is left in it
-  (`rabbitmqctl delete_queue yt_fetch_captions`).
+- **Cancelling a job on another instance.** Deleting an unfinished job
+  aborts its transcription only in the process that took it
+  (`@parley/server-kit/transcription/jobCancellation`). Caddy sends the delete
+  to the user's instance, but the queue may have handed the job to another,
+  which then transcribes to the end and finds the job gone when it saves.
+  Broadcast the cancel to every instance, as events already are.
 
 ## Naming
 
