@@ -8,9 +8,11 @@ vi.mock("../../src/db", async () =>
 import { eq } from "drizzle-orm";
 import {
   Attachments,
+  AudioTranscriptionJobs,
   ChatMessageAttachmentLinks,
   ChatMessages,
   Conversations,
+  TranscriptContents,
   db,
 } from "../../src/db";
 import { deleteAllRows } from "../helpers/inMemoryDb";
@@ -49,9 +51,11 @@ describe("message order", () => {
   });
 });
 
-describe("findLastReply", () => {
+describe("findResumePoint", () => {
   const claimToken = randomUUID();
-  const point = (at: string) => ({ program: "Claude Code", id: "s1", at });
+  const CLAUDE = "Claude Code";
+  const CODEX = "Codex";
+  const point = (at: string, program = CLAUDE) => ({ program, id: "s1", at });
 
   beforeEach(async () => {
     await deleteAllRows(db);
@@ -62,6 +66,7 @@ describe("findLastReply", () => {
   async function turn(
     content: string,
     session = point(content) as ReturnType<typeof point> | null,
+    chosenModelId = "sonnet",
   ) {
     await db.update(Conversations).set({
       activeTurnClaimToken: claimToken,
@@ -72,7 +77,7 @@ describe("findLastReply", () => {
       conversationId,
       content,
       attachmentIds: [],
-      chosenModelId: "sonnet",
+      chosenModelId,
       assistantContent: `re ${content}`,
       session,
       claimToken,
@@ -87,17 +92,37 @@ describe("findLastReply", () => {
       (message) => message.content === content,
     )!.id;
 
-  it("finds none before the first reply", async () => {
-    expect(await messages.findLastReply(conversationId)).toBeNull();
+  const missed = (content: string, model: string) => [
+    {
+      role: "user",
+      content,
+      chosenModelId: null,
+      transcripts: [],
+      imageUploadIds: [],
+    },
+    {
+      role: "assistant",
+      content: `re ${content}`,
+      chosenModelId: model,
+      transcripts: [],
+      imageUploadIds: [],
+    },
+  ];
+
+  it("finds nothing before the first reply", async () => {
+    expect(await messages.findResumePoint(conversationId, CLAUDE)).toEqual({
+      reply: null,
+      missed: [],
+    });
   });
 
   it("finds the last reply, where the session ends", async () => {
     await turn("one");
     await turn("two");
 
-    expect(await messages.findLastReply(conversationId)).toEqual({
-      session: point("two"),
-      atHead: true,
+    expect(await messages.findResumePoint(conversationId, CLAUDE)).toEqual({
+      reply: { session: point("two"), atHead: true },
+      missed: [],
     });
   });
 
@@ -109,9 +134,9 @@ describe("findLastReply", () => {
     });
     await conversations.markSessionMoved(conversationId, claimToken);
 
-    expect(await messages.findLastReply(conversationId)).toEqual({
-      session: point("one"),
-      atHead: false,
+    expect(await messages.findResumePoint(conversationId, CLAUDE)).toEqual({
+      reply: { session: point("one"), atHead: false },
+      missed: [],
     });
   });
 
@@ -119,9 +144,9 @@ describe("findLastReply", () => {
     await turn("one");
     await conversations.markSessionMoved(conversationId, randomUUID());
 
-    expect(await messages.findLastReply(conversationId)).toMatchObject({
-      atHead: true,
-    });
+    expect(
+      await messages.findResumePoint(conversationId, CLAUDE),
+    ).toMatchObject({ reply: { atHead: true } });
   });
 
   it("finds the reply before an edited message, which the session goes past", async () => {
@@ -130,19 +155,118 @@ describe("findLastReply", () => {
     await turn("three");
 
     expect(
-      await messages.findLastReply(conversationId, await userMessage("two")),
-    ).toEqual({ session: point("one"), atHead: false });
+      await messages.findResumePoint(
+        conversationId,
+        CLAUDE,
+        await userMessage("two"),
+      ),
+    ).toEqual({ reply: { session: point("one"), atHead: false }, missed: [] });
     expect(
-      await messages.findLastReply(conversationId, await userMessage("one")),
-    ).toBeNull();
+      await messages.findResumePoint(
+        conversationId,
+        CLAUDE,
+        await userMessage("one"),
+      ),
+    ).toEqual({ reply: null, missed: [] });
   });
 
-  it("keeps a reply whose session isn't known", async () => {
+  it("hands a program the whole chat when it has never answered in it", async () => {
+    await turn("one");
+    await turn("two");
+
+    expect(await messages.findResumePoint(conversationId, CODEX)).toEqual({
+      reply: null,
+      missed: [...missed("one", "sonnet"), ...missed("two", "sonnet")],
+    });
+  });
+
+  it("goes back to a program's own reply, with what the other one said since", async () => {
+    await turn("one");
+    await turn("two", point("two", CODEX), "gpt-5.5");
+
+    expect(await messages.findResumePoint(conversationId, CLAUDE)).toEqual({
+      reply: { session: point("one"), atHead: false },
+      missed: missed("two", "gpt-5.5"),
+    });
+  });
+
+  it("stops what was missed at an edited message", async () => {
+    await turn("one");
+    await turn("two", point("two", CODEX), "gpt-5.5");
+    await turn("three", point("three", CODEX), "gpt-5.5");
+
+    expect(
+      await messages.findResumePoint(
+        conversationId,
+        CLAUDE,
+        await userMessage("three"),
+      ),
+    ).toEqual({
+      reply: { session: point("one"), atHead: false },
+      missed: missed("two", "gpt-5.5"),
+    });
+  });
+
+  it("counts a reply whose session isn't known as missed", async () => {
     await turn("one", null);
 
-    expect(await messages.findLastReply(conversationId)).toEqual({
-      session: null,
-      atHead: false,
+    expect(await messages.findResumePoint(conversationId, CLAUDE)).toEqual({
+      reply: null,
+      missed: missed("one", "sonnet"),
+    });
+  });
+
+  it("brings a message's transcripts and images along", async () => {
+    await db.insert(Attachments).values([
+      {
+        attachmentId: "img",
+        kind: "image",
+        fileName: "shot.png",
+        mimeType: "image/png",
+        sizeBytes: 1,
+      },
+      {
+        attachmentId: "aud",
+        kind: "audio",
+        fileName: "talk.mp3",
+        sizeBytes: 1,
+      },
+    ]);
+    await db.insert(AudioTranscriptionJobs).values({
+      audioUploadId: "aud",
+      status: "completed",
+      source: "audio",
+    } as typeof AudioTranscriptionJobs.$inferInsert);
+    await db.insert(TranscriptContents).values({
+      audioUploadId: "aud",
+      content: "said things",
+      segments: [],
+      charCount: 11,
+    } as typeof TranscriptContents.$inferInsert);
+    await db.update(Conversations).set({
+      activeTurnClaimToken: claimToken,
+      activeTurnClaimedAt: new Date(),
+    });
+    await messages.persistAndUnclaimChatTurn({
+      conversationId,
+      content: "look",
+      attachmentIds: ["img", "aud"],
+      chosenModelId: "sonnet",
+      assistantContent: "seen",
+      session: point("one"),
+      claimToken,
+    });
+
+    const [user] = (await messages.findResumePoint(conversationId, CODEX))
+      .missed;
+    expect(user).toMatchObject({
+      imageUploadIds: [{ uploadId: "img", mimeType: "image/png" }],
+      transcripts: [
+        {
+          content: "said things",
+          label: { name: "talk.mp3", source: "audio", youtubeVideoId: null },
+        },
+      ],
     });
   });
 });

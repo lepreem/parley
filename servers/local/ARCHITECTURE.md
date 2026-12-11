@@ -76,8 +76,8 @@ run of its own.
 
 The program owns the conversation. A chat is one Claude Code session or one
 Codex thread, kept by the program where it keeps the person's own: an adapter
-is handed the new message and where the last reply left that session
-(`resumeFrom`), never the conversation, so the app has no say in what the model
+is handed the new message and where its last reply left that session
+(`resumeFrom`), never the conversation it already holds, so the app has no say in what the model
 sees of it or when it's compacted. What the app saves is for showing on screen,
 and each assistant message carries its place in the session
 (`chat_messages.session`).
@@ -91,9 +91,16 @@ and each assistant message carries its place in the session
   doesn't list; Codex with `thread/fork`.
 - **Stop** interrupts the program as Esc does in its terminal, so it records the
   partial reply itself. One that doesn't end in five seconds is killed.
-- **Another program** can't go on with a chat, so a model of the other one is
-  refused. So is a chat whose session the program has deleted: the app keeps no
-  copy to start over from.
+- **Another program** can take a chat over. Each program goes on from its own
+  last reply in the chat (`findResumePoint`), branching from it when other
+  messages came after, or starts a session when it has never answered there.
+  The messages its session doesn't hold, from the other program or from before
+  the app kept sessions, go ahead of the new message as text, with their
+  transcripts and images (`src/ai/chat/handoff.ts`). Only each reply's text
+  goes: the app never saw the other program's tool calls. From then on the
+  session holds them like anything else, and the program compacts them as it
+  likes. A chat whose session the program has deleted is refused: the app
+  doesn't rebuild one.
 
 The app's own small jobs, like titles, run as a plain model with no tools,
 settings or saved session, since they read text they shouldn't act on: Claude
