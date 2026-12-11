@@ -111,6 +111,11 @@ export type ChatRunOptions = {
   abortSignal: AbortSignal;
   /** The session to go on with; a new one when undefined. */
   resumeFrom: ResumeFrom | undefined;
+  /**
+   * The chat's project instructions, added to the program's own for this
+   * run; "" for none. Handed over every run, so an edit counts from the next.
+   */
+  instructions: string;
   onText: (text: string) => void | Promise<void>;
   /** A piece of the model's thinking, as the program shows it in a terminal. */
   onReasoning: (text: string) => void;

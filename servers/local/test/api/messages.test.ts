@@ -5,6 +5,7 @@ const {
   mockClaimConversationTurn,
   mockUnclaimConversationTurn,
   mockMarkSessionMoved,
+  mockFindConversationInstructions,
   mockFindResumePoint,
   mockPersistAndUnclaimChatTurn,
   mockFindConversationMessages,
@@ -25,6 +26,7 @@ const {
   mockClaimConversationTurn: vi.fn(),
   mockUnclaimConversationTurn: vi.fn(),
   mockMarkSessionMoved: vi.fn(),
+  mockFindConversationInstructions: vi.fn(),
   mockFindResumePoint: vi.fn(),
   mockPersistAndUnclaimChatTurn: vi.fn(),
   mockFindConversationMessages: vi.fn(),
@@ -71,6 +73,10 @@ vi.mock("../../src/data/conversations.data", async (importActual) => {
     markSessionMoved: mockMarkSessionMoved,
   };
 });
+
+vi.mock("../../src/data/projects.data", () => ({
+  findConversationInstructions: mockFindConversationInstructions,
+}));
 
 vi.mock("../../src/data/messages.data", async (importActual) => {
   const actual =
@@ -252,6 +258,7 @@ beforeEach(() => {
   mockUnclaimAttachments.mockResolvedValue(undefined);
   mockFindResumePoint.mockResolvedValue(NO_REPLY);
   mockMarkSessionMoved.mockResolvedValue(undefined);
+  mockFindConversationInstructions.mockResolvedValue("");
   mockResolveImages.mockResolvedValue([]);
   mockResolveMessageImages.mockResolvedValue(new Map());
   mockResolveImageAttachmentUrls.mockResolvedValue(new Map());
@@ -1147,6 +1154,18 @@ describe("POST /conversations/:conversationId/messages", () => {
       expect(mockMarkSessionMoved.mock.invocationCallOrder[0]).toBeLessThan(
         mockChatAI.mock.invocationCallOrder[0],
       );
+    });
+
+    it("hands the program the chat's project instructions", async () => {
+      mockFindConversationInstructions.mockResolvedValueOnce("Cite sources.");
+      mockChatAI.mockResolvedValueOnce(replyOf("Hello world"));
+
+      await (await send()).text();
+
+      expect(mockFindConversationInstructions).toHaveBeenCalledWith(
+        conversationId,
+      );
+      expect(mockChatAI.mock.calls[0]?.[2].instructions).toBe("Cite sources.");
     });
 
     it("asks for the chosen program's own place in the chat", async () => {

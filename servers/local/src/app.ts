@@ -10,6 +10,7 @@ import { getApiEnv } from "./env";
 import { jobsRouter } from "./routes/jobs.router";
 import { uploadRouter } from "./routes/upload.router";
 import { modelsRouter } from "./routes/models.router";
+import { projectsRouter } from "./routes/projects.router";
 import { conversationsRouter } from "./routes/conversations.router";
 import { speechRouter } from "./routes/speech.router";
 import { isAllowedOrigin } from "./allowedHosts";
@@ -51,6 +52,7 @@ export async function createApp() {
   app.route("/jobs", jobsRouter);
   app.route("/models", modelsRouter);
   app.route("/conversations", conversationsRouter);
+  app.route("/projects", projectsRouter);
   app.route("/speech", speechRouter);
 
   // The built client, on the API's own origin. Under `bun run dev` it isn't

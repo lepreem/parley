@@ -543,6 +543,8 @@ type TurnSettings = {
    * and records what it had. Otherwise aborting just kills the run.
    */
   interruptible: boolean;
+  /** The chat's project instructions; "" for none. */
+  instructions: string;
   thread: Record<string, unknown>;
   cwd: string;
   effort: ReasoningEffort | undefined;
@@ -559,9 +561,16 @@ type TurnSettings = {
 /** The thread a turn runs on: a new one, its conversation's, or a branch of it. */
 async function openThread(
   server: AppServer,
-  { resumeFrom, model, cwd, thread: settings }: TurnSettings,
+  { resumeFrom, model, cwd, instructions, thread: settings }: TurnSettings,
 ): Promise<string> {
-  const params = { model: model.slice(PREFIX.length), cwd, ...settings };
+  const params = {
+    model: model.slice(PREFIX.length),
+    cwd,
+    // Added to its own instructions and the person's AGENTS.md, never in
+    // place of them.
+    ...(instructions ? { developerInstructions: instructions } : {}),
+    ...settings,
+  };
   const idOf = (result: Record<string, unknown>) =>
     (result.thread as { id: string }).id;
   if (!resumeFrom) return idOf(await server.request("thread/start", params));
@@ -723,6 +732,7 @@ function chat(
     model,
     message,
     resumeFrom: options.resumeFrom,
+    instructions: options.instructions,
     interruptible: true,
     // Where a terminal opens.
     cwd: homedir(),
@@ -830,6 +840,7 @@ export const codex: ChatAdapter = {
       model,
       message: prompt,
       resumeFrom: undefined,
+      instructions: "",
       interruptible: false,
       // Codex tells the model which folder it runs in; the temp folder says nothing.
       cwd: tmpdir(),

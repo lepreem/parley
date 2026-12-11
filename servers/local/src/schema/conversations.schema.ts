@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type {
-  CreateConversationBody,
+  CreateProjectConversationBody,
+  MoveConversationBody,
   RenameConversationBody,
 } from "@parley/contract";
 import { MAX_TITLE_LENGTH } from "@parley/contract/limits";
@@ -18,16 +19,25 @@ const titleSchema = z
   .max(MAX_TITLE_LENGTH, "Title is too long");
 
 /**
- * Body for POST /conversations. Title is optional (the DB default applies), and
+ * Body for POST /conversations. Title is optional (the DB default applies), and so is a project to start in, and
  * an empty/absent body parses as `null` in validateReqBody, so coerce it to {}.
  */
-export const conversationCreateBodySchema = takesBody<CreateConversationBody>()(
-  z.preprocess(
-    (body) => body ?? {},
-    z.object({
-      [CTX_KEYS.conversationTitle]: titleSchema.optional(),
-    }),
-  ),
+export const conversationCreateBodySchema =
+  takesBody<CreateProjectConversationBody>()(
+    z.preprocess(
+      (body) => body ?? {},
+      z.object({
+        [CTX_KEYS.conversationTitle]: titleSchema.optional(),
+        [CTX_KEYS.projectId]: z.string().uuid().optional(),
+      }),
+    ),
+  );
+
+/** Body for PUT /conversations/:id/project. */
+export const conversationMoveBodySchema = takesBody<MoveConversationBody>()(
+  z.object({
+    [CTX_KEYS.projectId]: z.string().uuid().nullable(),
+  }),
 );
 
 /** Body for PATCH /conversations/:id — renaming requires a title. */

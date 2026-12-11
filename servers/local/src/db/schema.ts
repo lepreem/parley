@@ -107,6 +107,27 @@ export const AudioTranscriptionJobs = sqliteTable(
 );
 
 /** Chat conversations. */
+/** A group of conversations, with instructions each of them is answered with. */
+export const Projects = sqliteTable(
+  "projects",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    name: text("name").notNull(),
+    instructions: text("instructions").notNull().default(""),
+    createdAt: timestamp("created_at").default(now).notNull(),
+    updatedAt: timestamp("updated_at")
+      .default(now)
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [
+    // findProjects: the newest-first order it's served in.
+    index("projects_created_idx").on(table.createdAt, table.id),
+  ],
+);
+
 export const Conversations = sqliteTable(
   "conversations",
   {
@@ -133,11 +154,18 @@ export const Conversations = sqliteTable(
     // ordinary deploy — leaves the conversation answering 409 forever. The
     // claim is treated as expired past CLAIM_LEASE_MS.
     activeTurnClaimedAt: timestamp("active_turn_claimed_at"),
+    // Null for a chat in no project. Deleting the project leaves its chats
+    // in none.
+    projectId: text("project_id").references(() => Projects.id, {
+      onDelete: "set null",
+    }),
   },
   (table) => [
     // findConversations: the (updated_at, id) ordering the list is served
     // in.
     index("conversations_updated_idx").on(table.updatedAt, table.id),
+    // Deleting a project finds its chats through it, to take them out.
+    index("conversations_project_idx").on(table.projectId),
   ],
 );
 

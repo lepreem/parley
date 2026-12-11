@@ -143,6 +143,8 @@ const TIDY_TIMEOUT_MS = 20 * 1000; // 20 seconds
 type ChatOptions = {
   /** The session to go on with; a new one when left out. */
   resumeFrom?: ResumeFrom | undefined;
+  /** The chat's project instructions; "" or left out for none. */
+  instructions?: string | undefined;
   onDelta?: ((delta: string) => void | Promise<void>) | undefined;
   /** A piece of the model's thinking, as the program shows it. */
   onReasoning?: ((delta: string) => void) | undefined;
@@ -176,6 +178,7 @@ export async function chatAI(
   return adapterFor(model).chat(model, message, {
     abortSignal: opts.signal ?? new AbortController().signal,
     resumeFrom: opts.resumeFrom,
+    instructions: opts.instructions ?? "",
     onText: async (text) => {
       await opts.onDelta?.(text);
     },

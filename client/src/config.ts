@@ -54,7 +54,7 @@ export const localServer: Server = {
   alwaysOn: false,
   uploads: "direct",
   youtubeAudio: true,
-  projects: false,
+  projects: true,
 };
 
 export function authLoginUrl(): string {
