@@ -9,6 +9,7 @@ import {
   conversationReqParamSchema,
   conversationCreateBodySchema,
   conversationPatchBodySchema,
+  conversationMoveBodySchema,
 } from "../schema/conversations.schema";
 import { messagesRouter } from "./messages.router";
 import { toolApprovalsRouter } from "./toolApprovals.router";
@@ -34,6 +35,13 @@ conversationsRouter.patch(
   validateReqParams(conversationReqParamSchema),
   validateReqBody(conversationPatchBodySchema),
   conversationsController.handlePatchConversation,
+);
+
+conversationsRouter.put(
+  `/:${CTX_KEYS.conversationId}/project`,
+  validateReqParams(conversationReqParamSchema),
+  validateReqBody(conversationMoveBodySchema),
+  conversationsController.handleMoveConversation,
 );
 
 conversationsRouter.delete(

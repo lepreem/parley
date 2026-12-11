@@ -141,6 +141,7 @@ function options(extra: Partial<ChatRunOptions> = {}): ChatRunOptions {
   return {
     abortSignal: new AbortController().signal,
     resumeFrom: undefined,
+    instructions: "",
     onText: () => {},
     onReasoning: () => {},
     onActivity: () => {},
@@ -295,6 +296,28 @@ describe("codex.chat", () => {
     expect(thread).not.toHaveProperty("approvalPolicy");
     expect(thread).not.toHaveProperty("baseInstructions");
     expect(server.runs[0]?.options.cwd).toBe(homedir());
+  });
+
+  it("adds a project's instructions to its own, on a new thread or an old one", async () => {
+    const point = { program: "Codex", id: "t1", at: "u0" };
+    const server = codexServer();
+
+    await codex.chat("codex/gpt-6", HI, options({ instructions: "Cite." }));
+    await codex.chat(
+      "codex/gpt-6",
+      HI,
+      options({ instructions: "Cite.", resumeFrom: { point, branch: false } }),
+    );
+
+    expect(sentTo(server, "thread/start", 0)).toMatchObject({
+      developerInstructions: "Cite.",
+    });
+    expect(sentTo(server, "thread/start", 0)).not.toHaveProperty(
+      "baseInstructions",
+    );
+    expect(sentTo(server, "thread/resume", 1)).toMatchObject({
+      developerInstructions: "Cite.",
+    });
   });
 
   it("hands over the new message alone, with the chosen effort", async () => {

@@ -89,6 +89,10 @@ and each assistant message carries its place in the session
   `conversations.session_at_head` says whether the session ends at the last
   saved reply. Claude Code branches with `--resume-session-at`, which its help
   doesn't list; Codex with `thread/fork`.
+- **A project's instructions** are added to the program's own on every run:
+  Claude Code's `--append-system-prompt`, Codex's `developerInstructions`. They
+  aren't part of the session, so a changed instruction counts from the next
+  message.
 - **Thinking** streams as each program shows it in a terminal: Claude Code's
   thinking summaries, which headless it sends only with `--thinking-display
 summarized` (also missing from its help), and Codex's reasoning summaries.

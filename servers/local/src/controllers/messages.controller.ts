@@ -227,6 +227,8 @@ function mergeTranscriptsIntoContent(
 type PreparedTurn = {
   message: NewMessage;
   resumeFrom: ResumeFrom | undefined;
+  /** The chat's project instructions; "" for a chat in no project. */
+  instructions: string;
 };
 
 /**
@@ -278,6 +280,7 @@ async function prepareMessageTurn(
     resolvedImages,
     transcriptsByAudioUploadId,
     resumePoint,
+    instructions,
   ] = await Promise.all([
     ...claimPromises,
     data.images.resolveImages(messageInput.imageUploadIds),
@@ -287,6 +290,7 @@ async function prepareMessageTurn(
       programOf(messageInput.chosenModelId),
       beforeMessageId,
     ),
+    data.projects.findConversationInstructions(messageInput.conversationId),
   ]);
 
   if (!acquiredClaimToken) {
@@ -331,6 +335,7 @@ async function prepareMessageTurn(
   return {
     message: withMissedTurns(await missedTurns(resumePoint.missed), message),
     resumeFrom: resumeFromPoint(resumePoint.reply),
+    instructions,
   };
 }
 
@@ -442,7 +447,7 @@ async function writeReply({
   messageInput,
   claimPromises,
   claimToken,
-  prepared: { message, resumeFrom },
+  prepared: { message, resumeFrom, instructions },
   entry,
   sseEvents,
 }: {
@@ -484,6 +489,7 @@ async function writeReply({
       );
       const reply = await chatAI(messageInput.chosenModelId, message, {
         resumeFrom,
+        instructions,
         onDelta: async (delta) => {
           entry.append(delta);
           sseEvents.push("delta", { delta });

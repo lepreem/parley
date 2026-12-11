@@ -31,7 +31,7 @@ export type Server = {
    * downloads.
    */
   youtubeAudio: boolean;
-  /** Whether it has projects. Only the cloud does, for now. */
+  /** Whether it has projects. */
   projects: boolean;
 };
 

@@ -271,6 +271,7 @@ function resumeArgs(resumeFrom: ResumeFrom | undefined) {
 function chatArgs(
   model: string,
   resumeFrom: ResumeFrom | undefined,
+  instructions: string,
   effort: ReasoningEffort | undefined,
   webSearch: boolean,
   asksPermission: boolean,
@@ -286,6 +287,8 @@ function chatArgs(
     // Headless, it sends them empty unless asked; its help doesn't list this.
     "--thinking-display",
     "summarized",
+    // Added to its own system prompt, never in place of it.
+    ...(instructions ? ["--append-system-prompt", instructions] : []),
     webSearch ? "--allowedTools" : "--disallowedTools",
     "WebSearch",
     // It has no "none": turning thinking off is an environment variable.
@@ -616,6 +619,7 @@ function chat(
     args: chatArgs(
       model,
       options.resumeFrom,
+      options.instructions,
       options.effort,
       options.webSearch,
       !!options.askPermission,

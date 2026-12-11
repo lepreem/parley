@@ -12,6 +12,7 @@ function toConversationJson(
     title: row.title,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    projectId: row.projectId,
   };
 }
 
@@ -34,13 +35,32 @@ export async function handleGetConversation(c: Context) {
   return c.json(toConversationJson(row));
 }
 
-/** POST /conversations — title optional; the DB default applies when omitted. */
+/**
+ * POST /conversations — title optional; the DB default applies when omitted.
+ * With a project, the chat starts in it.
+ */
 export async function handleCreateConversation(c: Context) {
   const title: string | undefined = c.get(CTX_KEYS.conversationTitle);
+  const projectId: string | undefined = c.get(CTX_KEYS.projectId);
 
-  const row = await data.conversations.createConversation(title);
+  const row = await data.conversations.createConversation({
+    ...(title !== undefined ? { title } : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
+  });
+  if (!row) return c.json({ message: "Project not found" }, 404);
 
   return c.json(toConversationJson(row), 201);
+}
+
+/** PUT /conversations/:conversationId/project — into a project, or out of one. */
+export async function handleMoveConversation(c: Context) {
+  const row = await data.conversations.moveConversation(
+    c.get(CTX_KEYS.conversationId),
+    c.get(CTX_KEYS.projectId),
+  );
+
+  if (!row) return c.json({ message: "Conversation not found" }, 404);
+  return c.json(toConversationJson(row));
 }
 
 /** PATCH /conversations/:conversationId — rename. */

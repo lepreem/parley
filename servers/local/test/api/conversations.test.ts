@@ -136,6 +136,7 @@ describe("POST /conversations", () => {
       title: "My chat",
       createdAt: expect.any(String),
       updatedAt: expect.any(String),
+      projectId: null,
     });
   });
 

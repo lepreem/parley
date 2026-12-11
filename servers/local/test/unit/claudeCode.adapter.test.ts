@@ -708,6 +708,17 @@ describe("chatAI", () => {
     }
   });
 
+  it("adds a project's instructions to its own system prompt", async () => {
+    mockSpawn.mockImplementation(answers("hi"));
+
+    await chatAI("sonnet", "yo", { instructions: "Cite sources." });
+
+    expect(valueOf(runOf().args, "--append-system-prompt")).toBe(
+      "Cite sources.",
+    );
+    expect(runOf().args).not.toContain("--system-prompt");
+  });
+
   it("runs from the home folder, as a terminal opens", async () => {
     mockSpawn.mockImplementation(answers("hi"));
 
