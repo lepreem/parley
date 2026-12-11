@@ -15,7 +15,7 @@ import { useChatModelsQuery } from "../../hooks/queries/useModelsQuery";
 import { useServer } from "../../hooks/server/useServer";
 import { useCapabilities } from "../../hooks/auth/useCapabilities";
 import { NEW_CHAT_PROJECT_PARAM, sectionPath } from "../app/sections";
-import { MAX_CONTEXT_MESSAGES } from "../../api/messages";
+import { MAX_CONTEXT_MESSAGES } from "@parley/contract/limits";
 import { useMessagesQuery } from "../../hooks/queries/useMessagesQuery";
 import { isSourceInFlight, type StagedSource } from "../../sources/types";
 import { useSources } from "../../sources/useSources";

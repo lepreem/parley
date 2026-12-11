@@ -23,3 +23,10 @@ export const MAX_PROJECT_INSTRUCTIONS_LENGTH = 8_000;
 
 /** How many projects one account can have. */
 export const MAX_PROJECTS = 10;
+
+/**
+ * How many messages a cloud turn's prompt holds, the new one included. The
+ * client counts the same window when it works out which models can serve the
+ * next turn, since replayed images and text count against the model too.
+ */
+export const MAX_CONTEXT_MESSAGES = 50;

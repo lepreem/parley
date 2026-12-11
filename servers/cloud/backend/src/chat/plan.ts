@@ -9,6 +9,7 @@
  */
 
 import type { ChatModel, ReasoningEffort, TurnStats } from "@parley/contract";
+import { MAX_CONTEXT_MESSAGES } from "@parley/contract/limits";
 import { CAPABILITIES, howToReach } from "@parley/contract/tiers";
 import {
   withTranscripts,
@@ -223,9 +224,9 @@ export function attachmentIds({ attachments }: Pick<TurnInput, "attachments">) {
  * Bounds on what one turn can cost, and which past turns fit inside them. The
  * message cap alone isn't one: 50 turns of the 50k chars the schema allows is
  * a ~2.5M-char prompt, so the character budget is what actually holds the
- * line. Older turns simply fall off.
+ * line. Older turns simply fall off. The message cap is MAX_CONTEXT_MESSAGES,
+ * in the contract, because the client counts the same window.
  */
-const MAX_CONTEXT_MESSAGES = 50;
 
 /** The most past turns a prompt replays: the cap, less the new turn. */
 export const MAX_HISTORY_MESSAGES = MAX_CONTEXT_MESSAGES - 1;
