@@ -2,6 +2,7 @@ import type {
   ChatModel,
   PermissionMode,
   ReasoningEffort,
+  ReplyActivity,
   ToolApproval,
 } from "@parley/contract";
 
@@ -111,6 +112,10 @@ export type ChatRunOptions = {
   /** The session to go on with; a new one when undefined. */
   resumeFrom: ResumeFrom | undefined;
   onText: (text: string) => void | Promise<void>;
+  /** A piece of the model's thinking, as the program shows it in a terminal. */
+  onReasoning: (text: string) => void;
+  /** The model started a web search or opened a page. */
+  onActivity: (activity: ReplyActivity) => void;
   /** How hard the model thinks; left to the program when undefined. */
   effort: ReasoningEffort | undefined;
   /** Lets the model search the web, if it decides it needs to. */

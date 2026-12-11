@@ -1059,6 +1059,36 @@ describe("POST /conversations/:conversationId/messages", () => {
     });
   });
 
+  it("streams the model's thinking and web activity, and saves the thinking", async () => {
+    mockChatAI.mockImplementationOnce(
+      async (
+        _model: string,
+        _message: unknown,
+        options: {
+          onReasoning: (delta: string) => void;
+          onActivity: (activity: string) => void;
+          onDelta: (delta: string) => Promise<void>;
+        },
+      ) => {
+        options.onReasoning("Let me ");
+        options.onReasoning("look.");
+        options.onActivity("searching");
+        await options.onDelta("Found it.");
+        return replyOf("Found it.");
+      },
+    );
+
+    const body = await (
+      await postMessage({ messageContent: "Hi there", chosenModelId: modelId })
+    ).text();
+
+    expect(body).toContain('event: reasoning\ndata: {"delta":"Let me "}');
+    expect(body).toContain('event: activity\ndata: {"activity":"searching"}');
+    expect(mockPersistAndUnclaimChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ reasoning: "Let me look." }),
+    );
+  });
+
   describe("the program's own session", () => {
     const send = () =>
       postMessage({ messageContent: "Hi there", chosenModelId: modelId });

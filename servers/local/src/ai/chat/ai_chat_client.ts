@@ -1,5 +1,9 @@
 import { readFile } from "node:fs/promises";
-import type { PermissionMode, ReasoningEffort } from "@parley/contract";
+import type {
+  PermissionMode,
+  ReasoningEffort,
+  ReplyActivity,
+} from "@parley/contract";
 import { withTimeout } from "@parley/server-kit/runtime/withTimeout";
 import {
   acceptTidied,
@@ -140,6 +144,10 @@ type ChatOptions = {
   /** The session to go on with; a new one when left out. */
   resumeFrom?: ResumeFrom | undefined;
   onDelta?: ((delta: string) => void | Promise<void>) | undefined;
+  /** A piece of the model's thinking, as the program shows it. */
+  onReasoning?: ((delta: string) => void) | undefined;
+  /** The model started a web search or opened a page. */
+  onActivity?: ((activity: ReplyActivity) => void) | undefined;
   /** How hard the model thinks; left to the program when undefined. */
   effort?: ReasoningEffort | undefined;
   /** Lets the model search the web, if it decides it needs to. */
@@ -171,6 +179,8 @@ export async function chatAI(
     onText: async (text) => {
       await opts.onDelta?.(text);
     },
+    onReasoning: opts.onReasoning ?? (() => {}),
+    onActivity: opts.onActivity ?? (() => {}),
     effort: opts.effort,
     webSearch: opts.webSearch ?? false,
     onSource: opts.onSource ?? (() => {}),

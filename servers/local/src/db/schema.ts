@@ -171,6 +171,9 @@ export const ChatMessages = sqliteTable(
       .$type<MessageSource[]>()
       .default([])
       .notNull(),
+    // What the model thought before it answered, as its program showed it;
+    // empty when it didn't think aloud.
+    reasoning: text("reasoning").default("").notNull(),
 
     createdAt: timestamp("created_at").default(now).notNull(),
     updatedAt: timestamp("updated_at")

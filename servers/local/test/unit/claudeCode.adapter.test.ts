@@ -929,6 +929,58 @@ describe("chatAI", () => {
     expect(deltas).toEqual(["Hel", "lo"]);
   });
 
+  it("passes its thinking on apart from the answer, a block per paragraph", async () => {
+    const thinkingStart: Line = {
+      type: "stream_event",
+      event: {
+        type: "content_block_start",
+        content_block: { type: "thinking" },
+      },
+    };
+    mockSpawn.mockImplementation(
+      fakeProcess([
+        { line: thinkingStart },
+        { line: thinkingLine },
+        { line: thinkingStart },
+        { line: thinkingLine },
+        { line: textLine("Hello") },
+        { line: resultLine("Hello") },
+      ]),
+    );
+    const onReasoning = vi.fn();
+
+    expect(await chatAI("sonnet", "yo", { onReasoning })).toMatchObject({
+      text: "Hello",
+    });
+
+    expect(onReasoning.mock.calls).toEqual([["Hmm"], ["\n\nHmm"]]);
+    expect(valueOf(runOf().args, "--thinking-display")).toBe("summarized");
+  });
+
+  it("says when the model searches the web or opens a page", async () => {
+    const toolStart = (name: string): Line => ({
+      type: "stream_event",
+      event: {
+        type: "content_block_start",
+        content_block: { type: "tool_use", name },
+      },
+    });
+    mockSpawn.mockImplementation(
+      fakeProcess([
+        { line: toolStart("WebSearch") },
+        { line: toolStart("Bash") },
+        { line: toolStart("WebFetch") },
+        { line: textLine("Found it") },
+        { line: resultLine("Found it") },
+      ]),
+    );
+    const onActivity = vi.fn();
+
+    await chatAI("sonnet", "yo", { onActivity });
+
+    expect(onActivity.mock.calls).toEqual([["searching"], ["reading"]]);
+  });
+
   it("allows or refuses web search as the person picked", async () => {
     mockSpawn.mockImplementation(answers("hi"));
 

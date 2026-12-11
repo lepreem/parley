@@ -89,6 +89,11 @@ and each assistant message carries its place in the session
   `conversations.session_at_head` says whether the session ends at the last
   saved reply. Claude Code branches with `--resume-session-at`, which its help
   doesn't list; Codex with `thread/fork`.
+- **Thinking** streams as each program shows it in a terminal: Claude Code's
+  thinking summaries, which headless it sends only with `--thinking-display
+summarized` (also missing from its help), and Codex's reasoning summaries.
+  It's saved with the reply (`chat_messages.reasoning`). A web search or page
+  read shows as the reply's activity.
 - **Stop** interrupts the program as Esc does in its terminal, so it records the
   partial reply itself. One that doesn't end in five seconds is killed.
 - **Another program** can take a chat over. Each program goes on from its own

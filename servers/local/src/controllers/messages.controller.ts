@@ -79,6 +79,7 @@ function toMessageJson(
     chosenModelId: row.chosenModelId,
     stopped: row.stopped,
     sources: row.sources,
+    reasoning: row.reasoning,
     conversationId: row.conversationId,
     createdAt: row.createdAt.toISOString(),
     attachments: images,
@@ -471,6 +472,7 @@ async function writeReply({
         ? titleForFirstTurn(messageInput.content, messageInput.conversationId)
         : Promise.resolve(undefined);
     const sources: MessageSource[] = [];
+    let reasoning = "";
     let assistantContent: string;
     let session: SessionPoint | null = null;
     let stopped = false;
@@ -488,6 +490,11 @@ async function writeReply({
         },
         effort: messageInput.reasoningEffort,
         webSearch: messageInput.webSearch,
+        onReasoning: (delta) => {
+          reasoning += delta;
+          sseEvents.push("reasoning", { delta });
+        },
+        onActivity: (activity) => sseEvents.push("activity", { activity }),
         onSource: (url, title) => addSource(sources, url, title),
         signal: entry.signal,
         askPermission: approvals.ask,
@@ -521,6 +528,7 @@ async function writeReply({
       assistantContent,
       stopped,
       sources,
+      reasoning,
       session,
       conversationTitle: await conversationTitlePromise,
       claimToken,

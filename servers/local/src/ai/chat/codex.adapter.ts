@@ -6,6 +6,7 @@ import type {
   ChatModel,
   PermissionMode,
   ReasoningEffort,
+  ReplyActivity,
 } from "@parley/contract";
 import { withTimeout } from "@parley/server-kit/runtime/withTimeout";
 import { getBaseEnv } from "../../env";
@@ -547,6 +548,8 @@ type TurnSettings = {
   effort: ReasoningEffort | undefined;
   abortSignal: AbortSignal;
   onText: (text: string) => void | Promise<void>;
+  onReasoning: (text: string) => void;
+  onActivity: (activity: ReplyActivity) => void;
   onSource: (url: unknown, title: unknown) => void;
   onRequest: (request: ServerRequest) => Promise<unknown>;
   fileChanges: Map<string, FileChange[]>;
@@ -591,7 +594,8 @@ async function openThread(
  * not interrupted in time is killed, and rejects with the signal's reason.
  */
 async function runTurn(settings: TurnSettings): Promise<ChatReply> {
-  const { abortSignal, onText, onSource, fileChanges, waiting } = settings;
+  const { abortSignal, onText, onReasoning, onActivity, onSource } = settings;
+  const { fileChanges, waiting } = settings;
   if (abortSignal.aborted) throw abortSignal.reason;
   const killed = new AbortController();
   const kill = () => killed.abort(abortSignal.reason);
@@ -624,6 +628,9 @@ async function runTurn(settings: TurnSettings): Promise<ChatReply> {
 
     let answer = "";
     let answerItemId: unknown;
+    let thought = false;
+    /** Which reasoning item, and which part of it, the last piece was. */
+    let thoughtPart: unknown;
     let lastError: string | undefined;
     for (;;) {
       const { method, params } = await server.next();
@@ -636,12 +643,32 @@ async function runTurn(settings: TurnSettings): Promise<ChatReply> {
         answerItemId = params.itemId;
         answer += text;
         await onText(text);
+      } else if (
+        method === "item/reasoning/summaryTextDelta" ||
+        method === "item/reasoning/textDelta"
+      ) {
+        // Its summary for most models, its own reasoning for open ones.
+        const delta = params.delta as string;
+        if (!delta) continue;
+        const part = `${String(params.itemId)}:${String(params.summaryIndex ?? params.contentIndex)}`;
+        onReasoning(`${thought && part !== thoughtPart ? "\n\n" : ""}${delta}`);
+        thought = true;
+        thoughtPart = part;
       } else if (method === "item/started" || method === "item/completed") {
         const item = params.item as {
           type: string;
           id: string;
           changes?: FileChange[];
+          action?: { type: string } | null;
         };
+        if (item.type === "webSearch" && method === "item/started") {
+          onActivity(
+            item.action?.type === "openPage" ||
+              item.action?.type === "findInPage"
+              ? "reading"
+              : "searching",
+          );
+        }
         if (item.type === "fileChange") {
           fileChanges.set(item.id, item.changes ?? []);
         } else if (item.type === "webSearch" && method === "item/completed") {
@@ -707,6 +734,8 @@ function chat(
     effort: options.effort,
     abortSignal: options.abortSignal,
     onText: options.onText,
+    onReasoning: options.onReasoning,
+    onActivity: options.onActivity,
     onSource: options.onSource,
     onRequest: chatRequests({
       askPermission: options.askPermission,
@@ -814,6 +843,8 @@ export const codex: ChatAdapter = {
       effort,
       abortSignal,
       onText: () => {},
+      onReasoning: () => {},
+      onActivity: () => {},
       onSource: () => {},
       onRequest: refuseAll,
       fileChanges: new Map(),
