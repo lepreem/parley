@@ -35,6 +35,13 @@ describe("the built client", () => {
     expect(await res.text()).toBe("console.log(1)");
   });
 
+  it("lets a browser keep the hashed assets for good, and recheck the page", async () => {
+    expect((await get("/assets/app.js")).headers.get("Cache-Control")).toBe(
+      "public, max-age=31536000, immutable",
+    );
+    expect((await get("/chat")).headers.get("Cache-Control")).toBe("no-cache");
+  });
+
   it("answers the client's own routes with its page", async () => {
     const res = await get("/chat/550e8400-e29b-41d4-a716-446655440000");
 

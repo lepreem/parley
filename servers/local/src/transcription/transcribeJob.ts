@@ -49,7 +49,7 @@ async function transcribeAudio(job: ClaimedJob, cancelled: AbortSignal) {
  * than tried again in the same outage.
  *
  * On the last attempt the job fails for good. The job row records that, so
- * the message is done.
+ * the message is done, and the page is told.
  */
 async function settleFailedJob(
   audioUploadId: UploadId,
@@ -58,11 +58,15 @@ async function settleFailedJob(
   error: unknown,
 ) {
   if (lastAttempt) {
-    await data.jobs.failAudioJob(
+    const failed = await data.jobs.failAudioJob(
       audioUploadId,
       claimToken,
       failureMessage(error),
     );
+    // The page doesn't poll while its event stream is open, so without this
+    // the file shows as processing until a reload. Only a failure this
+    // attempt recorded is announced.
+    if (failed) mq.publish(mq.queues.TRANSCRIBE_DONE, { audioUploadId });
     return;
   }
 
