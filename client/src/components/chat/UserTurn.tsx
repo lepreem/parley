@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import type { MessageTranscript } from "../../api/messages";
 import { Icon } from "../ui/Icon";
 import { useShell } from "../app/shellContext";
 import { TurnSources } from "./TurnSources";
 import type { TurnImage } from "./types";
 import { buttonClass } from "../ui/buttonClass";
+import { CanEditContext } from "./canEditContext";
 
 /**
  * Rewriting a sent message in place. Saving replaces it and every turn after
@@ -12,15 +19,14 @@ import { buttonClass } from "../ui/buttonClass";
  */
 function TurnEditor({
   initialContent,
-  canSave,
   onSave,
   onCancel,
 }: {
   initialContent: string;
-  canSave: boolean;
   onSave: (content: string) => void;
   onCancel: () => void;
 }) {
+  const canSave = useContext(CanEditContext);
   const [draft, setDraft] = useState(initialContent);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const content = draft.trim();
@@ -87,20 +93,40 @@ function TurnEditor({
   );
 }
 
+/** Opens the editor; hidden while another turn is being answered. */
+function EditButton({ onClick }: { onClick: () => void }) {
+  const canEdit = useContext(CanEditContext);
+  return (
+    <div className="mt-1 flex h-7 items-center pointer-coarse:h-9">
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={!canEdit}
+        aria-label="Edit message"
+        title="Edit message"
+        className="press flex items-center gap-1.5 rounded-md px-1.5 py-1 pointer-coarse:px-2.5 pointer-coarse:py-2 text-muted opacity-0 pointer-coarse:opacity-100 hover:bg-hover hover:text-ink focus-visible:opacity-100 disabled:hidden group-hover/turn:opacity-100"
+      >
+        <Icon name="pencil" className="h-3.5 w-3.5" />
+        <span className="text-xs">Edit</span>
+      </button>
+    </div>
+  );
+}
+
 export function UserTurn({
   content,
   images,
   transcripts,
   onEdit,
-  canEdit = false,
 }: {
   content: string;
   images: TurnImage[];
   transcripts: MessageTranscript[];
-  /** Offered on stored messages: replaces this turn and what follows it. */
+  /**
+   * Offered on stored messages: replaces this turn and what follows it,
+   * when CanEditContext allows.
+   */
   onEdit?: (content: string) => void;
-  /** False while another turn in this chat is still being answered. */
-  canEdit?: boolean;
 }) {
   const { setOpenSource } = useShell();
   const [editing, setEditing] = useState(false);
@@ -146,7 +172,6 @@ export function UserTurn({
         {editing && onEdit ? (
           <TurnEditor
             initialContent={content}
-            canSave={canEdit}
             onSave={(edited) => {
               setEditing(false);
               onEdit(edited);
@@ -160,21 +185,7 @@ export function UserTurn({
         )}
       </div>
 
-      {onEdit && !editing && (
-        <div className="mt-1 flex h-7 items-center pointer-coarse:h-9">
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            disabled={!canEdit}
-            aria-label="Edit message"
-            title="Edit message"
-            className="flex items-center gap-1.5 rounded-md px-1.5 py-1 pointer-coarse:px-2.5 pointer-coarse:py-2 text-muted opacity-0 pointer-coarse:opacity-100 transition-opacity hover:text-ink focus-visible:opacity-100 disabled:hidden group-hover/turn:opacity-100"
-          >
-            <Icon name="pencil" className="h-3.5 w-3.5" />
-            <span className="text-xs">Edit</span>
-          </button>
-        </div>
-      )}
+      {onEdit && !editing && <EditButton onClick={() => setEditing(true)} />}
     </div>
   );
 }

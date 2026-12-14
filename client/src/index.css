@@ -43,6 +43,84 @@
   --text-base--line-height: 1.6;
 }
 
+/*
+ * Shape and motion. Corners a step rounder than Tailwind's and shadows in
+ * soft layers, so surfaces read as lifted rather than outlined. Motion is
+ * transform and opacity only, so none of it costs a layout.
+ */
+@theme {
+  --radius-md: 0.4375rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.25rem;
+
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.04), 0 1px 4px -1px rgb(0 0 0 / 0.04);
+  --shadow-md:
+    0 1px 3px -1px rgb(0 0 0 / 0.06), 0 6px 16px -6px rgb(0 0 0 / 0.1);
+  --shadow-lg:
+    0 2px 6px -2px rgb(0 0 0 / 0.05), 0 14px 32px -10px rgb(0 0 0 / 0.14);
+  --shadow-xl:
+    0 4px 12px -4px rgb(0 0 0 / 0.07), 0 24px 48px -14px rgb(0 0 0 / 0.22);
+
+  /* Settles without a bounce; the spring overshoots by a hair, for things that pop. */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+
+  --animate-fade-in: fade-in 220ms var(--ease-soft) backwards;
+  --animate-pop-in: pop-in 180ms var(--ease-spring) backwards;
+  --animate-rise-in: rise-in 360ms var(--ease-soft) backwards;
+  --animate-dialog-in: dialog-in 240ms var(--ease-spring) backwards;
+  --animate-slide-in-right: slide-in-right 300ms var(--ease-soft) backwards;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  /* Menus: grow out of the button that opened them (set the origin). */
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: scale(0.95);
+    }
+  }
+  /* A new turn or panel: drifts up into place. */
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.97);
+    }
+  }
+  @keyframes slide-in-right {
+    from {
+      transform: translateX(100%);
+    }
+  }
+}
+
+/*
+ * Pressed feedback for a button: it gives a little under the finger and
+ * springs back. Carries its own transition, so it replaces transition-colors
+ * on the elements that wear it.
+ */
+@utility press {
+  transition-property:
+    color, background-color, border-color, opacity, box-shadow, transform;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-soft);
+
+  &:active:not(:disabled) {
+    transform: scale(0.95);
+    transition-duration: 60ms;
+  }
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -85,6 +163,21 @@
   }
   ::-webkit-scrollbar-track {
     background: transparent;
+  }
+
+  /*
+   * Reduced motion: everything lands in its end state at once. The loops
+   * below each pick a still frame of their own.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 1ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -231,6 +324,14 @@
   font-size: 0.875rem;
 }
 
+/*
+ * A reply being revealed: each new block (a paragraph, a list, a heading)
+ * fades in as it starts, under the words arriving in it.
+ */
+.md-revealing > :last-child {
+  animation: var(--animate-fade-in);
+}
+
 .thinking-faded {
   mask-image: linear-gradient(to bottom, transparent, black 2.5rem);
 }
@@ -316,14 +417,14 @@
   font-size: 0.85em;
   background-color: var(--sunk);
   border: 1px solid var(--line);
-  border-radius: 0.25rem;
+  border-radius: 0.375rem;
   padding: 0.1em 0.32em;
 }
 
 .md pre {
   background-color: var(--sunk);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: 0.875rem;
   padding: 0.875rem 1rem;
   overflow-x: auto;
 }
