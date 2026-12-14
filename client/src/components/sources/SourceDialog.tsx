@@ -164,7 +164,7 @@ export function SourceDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-ink/40 p-4"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
@@ -174,7 +174,7 @@ export function SourceDialog() {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
+        className="flex max-h-[85vh] w-full max-w-3xl animate-dialog-in flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-xl"
       >
         <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-5">
           <p className="min-w-0 flex-1 truncate font-mono text-[13px]">

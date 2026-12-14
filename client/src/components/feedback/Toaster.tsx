@@ -25,7 +25,7 @@ export function Toaster() {
         <div
           key={toast.id}
           role="status"
-          className="flex items-start gap-2.5 rounded-lg border border-line bg-surface p-3 shadow-lg"
+          className="flex animate-rise-in items-start gap-2.5 rounded-xl border border-line bg-surface p-3 shadow-lg"
         >
           <Icon
             name={kindIcons[toast.kind]}
@@ -36,7 +36,7 @@ export function Toaster() {
             type="button"
             onClick={() => dismiss(toast.id)}
             aria-label="Dismiss"
-            className="shrink-0 rounded-md p-0.5 text-faint transition-colors hover:text-ink"
+            className="press shrink-0 rounded-md p-0.5 text-faint hover:text-ink"
           >
             <Icon name="close" className="h-3.5 w-3.5" />
           </button>

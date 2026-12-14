@@ -73,7 +73,7 @@ export function SourceChip({
 
   return (
     <li
-      className={`flex max-w-[16rem] items-center gap-2.5 rounded-lg border px-2.5 py-2 transition-colors ${
+      className={`flex max-w-[16rem] animate-pop-in items-center gap-2.5 rounded-lg border px-2.5 py-2 transition-colors ${
         failed
           ? "border-live/40 bg-live-tint"
           : `border-line bg-surface ${readable ? "hover:border-signal" : ""}`

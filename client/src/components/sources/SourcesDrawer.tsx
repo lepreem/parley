@@ -75,12 +75,12 @@ export function SourcesDrawer() {
         type="button"
         aria-label="Close sources"
         onClick={() => setSourcesOpen(false)}
-        className={`fixed inset-0 z-40 bg-ink/30 ${dragging ? "pointer-events-none" : ""}`}
+        className={`fixed inset-0 z-40 animate-fade-in bg-ink/30 ${dragging ? "pointer-events-none" : ""}`}
       />
 
       <aside
         aria-label="Sources"
-        className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l border-line bg-canvas shadow-xl"
+        className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md animate-slide-in-right flex-col border-l border-line bg-canvas shadow-xl"
       >
         <div className="flex h-14 shrink-0 items-center justify-between px-4">
           <h2 className="eyebrow text-ink">Sources</h2>
@@ -88,7 +88,7 @@ export function SourcesDrawer() {
             type="button"
             onClick={() => setSourcesOpen(false)}
             aria-label="Close sources"
-            className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink"
+            className="press rounded-lg p-2 text-muted hover:bg-hover hover:text-ink"
           >
             <Icon name="close" className="h-5 w-5" />
           </button>

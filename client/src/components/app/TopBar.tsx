@@ -57,7 +57,7 @@ export function TopBar() {
         type="button"
         onClick={() => setSidebarOpen(true)}
         aria-label="Open menu"
-        className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink md:hidden"
+        className="press rounded-lg p-2 text-muted hover:bg-hover hover:text-ink md:hidden"
       >
         <Icon name="panelLeft" className="h-5 w-5" />
       </button>
@@ -86,7 +86,7 @@ export function TopBar() {
           type="button"
           onClick={() => setSourcesOpen(true)}
           aria-label="Sources"
-          className="flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm text-muted transition-colors hover:border-signal hover:text-ink"
+          className="press flex items-center gap-2 rounded-lg border border-line px-3 py-1.5 text-sm text-muted hover:border-signal hover:text-ink"
         >
           <Icon name="library" className="h-4 w-4" />
           <span className="hidden sm:inline">Sources</span>

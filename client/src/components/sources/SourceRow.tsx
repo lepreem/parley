@@ -98,7 +98,7 @@ export function SourceRow({
       {menuOpen && (
         <div
           ref={menuRef}
-          className="absolute right-3 top-12 z-30 w-48 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg"
+          className="absolute right-3 top-12 z-30 w-48 origin-top-right animate-pop-in overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lg"
         >
           <button
             type="button"

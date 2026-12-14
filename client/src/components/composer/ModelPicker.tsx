@@ -334,7 +334,7 @@ export function ModelPicker({
         disabled={loading}
         aria-label="Choose the chat model"
         aria-expanded={open}
-        className="flex max-w-[min(15rem,100%)] items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
+        className="press flex max-w-[min(15rem,100%)] items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted hover:bg-hover hover:text-ink disabled:opacity-40"
       >
         <span className="truncate">
           {loading ? "loading models…" : (selected?.name ?? "no model")}
@@ -345,7 +345,7 @@ export function ModelPicker({
       {open && (
         <div
           ref={menuRef}
-          className="absolute bottom-full left-0 z-30 mb-2 flex h-[26rem] max-h-[60dvh] w-full flex-col sm:bottom-10 sm:mb-0 sm:w-[34rem] sm:max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
+          className="absolute bottom-full left-0 z-30 mb-2 origin-bottom-left animate-pop-in flex h-[26rem] max-h-[60dvh] w-full flex-col sm:bottom-10 sm:mb-0 sm:w-[34rem] sm:max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-line bg-surface shadow-xl"
         >
           <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5">
             <Icon name="search" className="h-4 w-4 shrink-0 text-faint" />

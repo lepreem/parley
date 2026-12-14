@@ -203,7 +203,7 @@ export function Composer({
           </ul>
         )}
 
-        <div className="relative rounded-2xl border border-line bg-surface shadow-lg shadow-black/10 transition-colors focus-within:border-line-strong">
+        <div className="relative rounded-2xl border border-line bg-surface shadow-lg transition-[border-color,box-shadow] duration-300 ease-soft focus-within:border-line-strong focus-within:shadow-xl">
           <label htmlFor="composer" className="sr-only">
             Message
           </label>
@@ -262,7 +262,7 @@ export function Composer({
                     ? "Web is on: the model can search and read pages"
                     : "Web is off"
                 }
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                className={`press flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                   webSearch
                     ? "bg-signal-tint text-signal-ink"
                     : "text-muted hover:bg-hover hover:text-ink"
@@ -287,7 +287,7 @@ export function Composer({
                   type="button"
                   onClick={reset}
                   aria-label="Discard the recording"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:text-ink"
+                  className="press flex h-8 w-8 shrink-0 animate-pop-in items-center justify-center rounded-full text-muted hover:text-ink"
                 >
                   <Icon name="close" className="h-4 w-4" />
                 </button>
@@ -308,7 +308,7 @@ export function Composer({
                       : "Dictate a message"
                 }
                 aria-pressed={dictation.status === "recording"}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+                className={`press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                   dictation.status === "recording"
                     ? "bg-signal text-on-signal hover:bg-signal-strong"
                     : "text-muted hover:text-ink"
@@ -333,7 +333,7 @@ export function Composer({
                       ? "Stop the reply"
                       : "Waiting for the reply"
                 }
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal text-on-signal transition-colors hover:bg-signal-strong disabled:hover:bg-signal"
+                className="press flex h-8 w-8 shrink-0 animate-pop-in items-center justify-center rounded-full bg-signal text-on-signal hover:bg-signal-strong disabled:hover:bg-signal"
               >
                 {onStop && !stopping ? (
                   <Icon name="stop" className="h-4 w-4" />
@@ -347,7 +347,7 @@ export function Composer({
                 onClick={onSend}
                 disabled={!canSendNow}
                 aria-label="Send message"
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors ${
+                className={`press flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${
                   canSendNow
                     ? "bg-signal text-on-signal hover:bg-signal-strong"
                     : "bg-line text-faint"
