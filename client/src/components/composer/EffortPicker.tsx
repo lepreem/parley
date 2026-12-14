@@ -66,7 +66,7 @@ export function EffortPicker({
         onClick={() => setOpen((isOpen) => !isOpen)}
         aria-label="Choose how hard the model thinks"
         aria-expanded={open}
-        className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted transition-colors hover:bg-hover hover:text-ink"
+        className="press flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-muted hover:bg-hover hover:text-ink"
       >
         <Icon name="gauge" className="h-4 w-4 shrink-0" />
         {/* A phone's row is too narrow for both names; the model's matters more. */}
@@ -79,7 +79,7 @@ export function EffortPicker({
       {open && (
         <div
           ref={menuRef}
-          className="absolute bottom-full left-0 z-30 mb-2 sm:bottom-10 sm:mb-0 w-48 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl"
+          className="absolute bottom-full left-0 z-30 mb-2 origin-bottom-left animate-pop-in sm:bottom-10 sm:mb-0 w-48 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl"
         >
           {/* A model that doesn't say what its default is has no level to mark. */}
           {!defaultEffort && option("Default", null)}

@@ -59,7 +59,7 @@ export function AttachMenu({
         onClick={() => setOpen((current) => !current)}
         aria-label="Add a source"
         aria-expanded={open}
-        className="rounded-lg p-2 text-muted transition-colors hover:bg-hover hover:text-ink"
+        className="press rounded-lg p-2 text-muted hover:bg-hover hover:text-ink"
       >
         <Icon name="plus" className="h-5 w-5" />
       </button>
@@ -67,7 +67,7 @@ export function AttachMenu({
       {open && (
         <div
           ref={menuRef}
-          className="absolute bottom-12 left-0 z-30 w-64 overflow-hidden rounded-xl border border-line bg-surface shadow-lg"
+          className="absolute bottom-12 left-0 z-30 origin-bottom-left animate-pop-in w-64 overflow-hidden rounded-xl border border-line bg-surface shadow-lg"
         >
           <button
             type="button"

@@ -146,7 +146,7 @@ export function ConversationRow({
         <div
           ref={menuRef}
           style={menuAt ?? undefined}
-          className={`absolute z-30 ${menuAt ? "" : "right-1 top-9"} max-h-72 w-52 overflow-y-auto rounded-lg border border-line bg-surface py-1 shadow-lg`}
+          className={`absolute z-30 animate-pop-in ${menuAt ? "origin-top-left" : "right-1 top-9 origin-top-right"} max-h-72 w-52 overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-lg`}
         >
           <p className="eyebrow px-3 pb-1 pt-2 text-faint">Move to</p>
           {otherProjects.map((project) => (
@@ -180,7 +180,7 @@ export function ConversationRow({
         <div
           ref={menuRef}
           style={menuAt ?? undefined}
-          className={`absolute z-30 ${menuAt ? "" : "right-1 top-9"} w-44 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg`}
+          className={`absolute z-30 animate-pop-in ${menuAt ? "origin-top-left" : "right-1 top-9 origin-top-right"} w-44 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-lg`}
         >
           {move && (
             <button

@@ -170,12 +170,12 @@ export function Sidebar() {
           type="button"
           aria-label="Close menu"
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 z-30 bg-ink/40 md:hidden"
+          className="fixed inset-0 z-30 animate-fade-in bg-ink/40 md:hidden"
         />
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[17rem] shrink-0 flex-col border-r border-line bg-rail transition-transform duration-200 motion-reduce:transition-none md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[17rem] shrink-0 flex-col border-r border-line bg-rail transition-transform duration-300 ease-soft motion-reduce:transition-none md:static md:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -185,7 +185,7 @@ export function Sidebar() {
             type="button"
             onClick={() => setSidebarOpen(false)}
             aria-label="Close menu"
-            className="rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden"
+            className="press rounded-md p-1.5 text-muted hover:bg-hover hover:text-ink md:hidden"
           >
             <Icon name="close" className="h-5 w-5" />
           </button>

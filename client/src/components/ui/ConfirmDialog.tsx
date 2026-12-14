@@ -30,7 +30,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
+      className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-ink/40 p-4"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onCancel();
@@ -40,7 +40,7 @@ export function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-sm rounded-xl border border-line bg-surface p-5 shadow-xl"
+        className="w-full max-w-sm animate-dialog-in rounded-2xl border border-line bg-surface p-5 shadow-xl"
       >
         <h2 className="text-base font-semibold">{title}</h2>
         <p className="mt-2 text-sm text-muted">{body}</p>

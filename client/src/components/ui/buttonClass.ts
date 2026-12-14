@@ -5,7 +5,7 @@
  */
 
 const BASE =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50";
+  "press inline-flex items-center justify-center gap-1.5 rounded-lg disabled:cursor-not-allowed disabled:opacity-50";
 
 const VARIANTS = {
   /** The one thing to do here. */
