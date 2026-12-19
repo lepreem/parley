@@ -24,6 +24,10 @@ Remove a finished worktree with `git worktree remove ../summarizer-<feature>`, n
 
 Some of it is already in local, where a commit changed both servers, and some is cloud-only on purpose (accounts, guests, tiers, storage, scaling). Chat context handling is never ported: Claude Code and Codex own it. When the port is done, move the tag to the `main` commit it covered, with `git tag -f -a local-synced <commit>`.
 
+## Message edits
+
+On both cloud and local, accepting an edit intentionally deletes the original message and everything after it before generation starts. The deletion stands even if generation fails or the user stops it. Don't flag this as data loss or defer deletion until the replacement saves. An edit rejected during validation must leave the history intact.
+
 ## Checks
 
 `bun run knip` from the root finds unused files, exports and dependencies. Open work is in [TODO.md](TODO.md).

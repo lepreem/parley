@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, ilike, inArray, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  ilike,
+  inArray,
+  lt,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { Attachments, AudioTranscriptionJobs, db, type Executor } from "../db";
 import type { jobStatusEnum } from "../db";
@@ -261,7 +271,10 @@ export async function failAudioJobById(audioUploadId: string, error: string) {
 /* ------------------------------------------------------------ worker writes */
 
 /**
- * Claim a queued job atomically. A broker-redelivered message may also reclaim
+ * Read the attachment in the claim statement so a failed lookup can't leave
+ * the job processing and out of reach of an ordinary retry.
+ *
+ * A broker-redelivered message may also reclaim
  * `processing`: losing the old consumer connection requeues its unACKed message,
  * but does not prove the old process stopped. Replacing claimToken fences that
  * worker out of every terminal write if it later finishes.
@@ -274,28 +287,23 @@ export async function claimAudioJob(
   const [job] = await db
     .update(AudioTranscriptionJobs)
     .set({ status: "processing", claimToken })
+    .from(Attachments)
     .where(
       and(
         eq(AudioTranscriptionJobs.audioUploadId, audioUploadId),
+        eq(Attachments.attachmentId, AudioTranscriptionJobs.audioUploadId),
         allowProcessingRecovery
           ? inArray(AudioTranscriptionJobs.status, ["queued", "processing"])
           : eq(AudioTranscriptionJobs.status, "queued"),
       ),
     )
-    .returning();
-
-  if (!job) return null;
-
-  const [upload] = await db
-    .select({
+    .returning({
+      ...getTableColumns(AudioTranscriptionJobs),
       userId: Attachments.userId,
       fileName: Attachments.fileName,
-    })
-    .from(Attachments)
-    .where(eq(Attachments.attachmentId, audioUploadId))
-    .limit(1);
+    });
 
-  return upload ? { ...job, ...upload, claimToken } : null;
+  return job ? { ...job, claimToken } : null;
 }
 
 /**

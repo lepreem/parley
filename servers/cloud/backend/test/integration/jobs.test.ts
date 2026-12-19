@@ -364,6 +364,33 @@ describe.skipIf(!testState.databaseUrl)("audio jobs in PostgreSQL", () => {
     });
   });
 
+  describe("claimAudioJob", () => {
+    it("leaves the job queued for retry if reading its owner fails", async () => {
+      const audioUploadId = await createJob();
+      // Make the owner read fail in this suite's isolated schema.
+      await db.execute(
+        sql`alter table ${Attachments} rename column user_id to hidden_owner`,
+      );
+      try {
+        await expect(jobs.claimAudioJob(audioUploadId)).rejects.toThrow();
+      } finally {
+        await db.execute(
+          sql`alter table ${Attachments} rename column hidden_owner to user_id`,
+        );
+      }
+
+      expect(await readJob(audioUploadId)).toMatchObject({
+        status: "queued",
+        claimToken: null,
+      });
+      expect(await jobs.claimAudioJob(audioUploadId)).toMatchObject({
+        userId,
+        status: "processing",
+        claimToken: expect.any(String),
+      });
+    });
+  });
+
   describe("unclaimAndResetAudioJob", () => {
     it("hands the job back as queued with no claim, for a fresh delivery to claim", async () => {
       const audioUploadId = await createJob();
