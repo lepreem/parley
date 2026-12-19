@@ -1,7 +1,7 @@
 import type { MessageSource } from "@parley/contract";
 import type { StoredSource } from "@parley/server-kit/webSources";
 import type { TranscriptLabel } from "@parley/server-kit/transcription/promptBlock";
-import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import {
   Attachments,
   AudioTranscriptionJobs,
@@ -49,33 +49,34 @@ const messageColumns = {
   createdAt: ChatMessages.createdAt,
 };
 
-type MessageCursor = Pick<
-  typeof ChatMessages.$inferSelect,
-  "id" | "role" | "createdAt"
->;
-
 /**
- * Messages are ordered by (createdAt, role, id), so a cursor comparison has to
- * walk that tuple rather than compare one column. `side` picks the direction:
- * `gt` for what follows the cursor, `lt` for what precedes it.
+ * Messages are ordered by (createdAt, role, id), so "before" and "after" a
+ * message compare that whole tuple, against the stored row itself: a row's
+ * time is in microseconds and a JavaScript Date only holds milliseconds.
  */
-function messageIsOn(side: typeof gt | typeof lt, cursor: MessageCursor) {
-  return or(
-    side(ChatMessages.createdAt, cursor.createdAt),
-    and(
-      eq(ChatMessages.createdAt, cursor.createdAt),
-      side(ChatMessages.role, cursor.role),
-    ),
-    and(
-      eq(ChatMessages.createdAt, cursor.createdAt),
-      eq(ChatMessages.role, cursor.role),
-      side(ChatMessages.id, cursor.id),
-    ),
-  );
+function messageIsOn(
+  side: "<" | ">",
+  target: { id: string; conversationId: string },
+) {
+  const column = (name: string) => sql`bound.${sql.identifier(name)}`;
+  return sql`(
+    ${ChatMessages.createdAt},
+    ${ChatMessages.role},
+    ${ChatMessages.id}
+  ) ${sql.raw(side)} (
+    select
+      ${column(ChatMessages.createdAt.name)},
+      ${column(ChatMessages.role.name)},
+      ${column(ChatMessages.id.name)}
+    from ${ChatMessages} as bound
+    where ${column(ChatMessages.id.name)} = ${target.id}
+      and ${column(ChatMessages.conversationId.name)} = ${target.conversationId}
+  )`;
 }
 
-const messageIsAfter = (cursor: MessageCursor) => messageIsOn(gt, cursor);
-const messageIsBefore = (cursor: MessageCursor) => messageIsOn(lt, cursor);
+type MessageTarget = Parameters<typeof messageIsOn>[1];
+const messageIsAfter = (target: MessageTarget) => messageIsOn(">", target);
+const messageIsBefore = (target: MessageTarget) => messageIsOn("<", target);
 
 export type MessageRow = Pick<
   typeof ChatMessages.$inferSelect,
@@ -198,23 +199,13 @@ export async function findContextHistory(input: {
   beforeMessageId?: string;
   knownText?: KnownHistoryText;
 }): Promise<HistoryCandidate[]> {
-  // Same order as messageIsBefore: created_at, then role, then id.
   const historyBound =
     input.beforeMessageId === undefined
       ? sql``
-      : sql`and (
-          ${ChatMessages.createdAt},
-          ${ChatMessages.role},
-          ${ChatMessages.id}
-        ) < (
-          select
-            bound.${sql.identifier(ChatMessages.createdAt.name)},
-            bound.${sql.identifier(ChatMessages.role.name)},
-            bound.${sql.identifier(ChatMessages.id.name)}
-          from ${ChatMessages} as bound
-          where bound.${sql.identifier(ChatMessages.id.name)} = ${input.beforeMessageId}
-            and bound.${sql.identifier(ChatMessages.conversationId.name)} = ${input.conversationId}
-        )`;
+      : sql`and ${messageIsBefore({
+          id: input.beforeMessageId,
+          conversationId: input.conversationId,
+        })}`;
   const knownMessageIds = arrayLiteral(input.knownText?.messages.keys() ?? []);
   const knownAudioUploadIds = arrayLiteral(
     input.knownText?.transcripts.keys() ?? [],
@@ -400,11 +391,7 @@ async function createMessage(
  * under the claim it already holds. Scoped by conversation as well as owner;
  * null when nothing matched, which the caller reports as a 404.
  *
- * Only a user's message, refused before anything is deleted. "After" is
- * worked out from the message's time as JavaScript read it, in milliseconds,
- * while a turn's two messages share one time to the microsecond. Counting
- * from the question that's harmless, as it sorts first of the two; counting
- * from the reply would take the reply's own question with it.
+ * Only a user's message, refused before anything is deleted.
  */
 export async function deleteOwnedMessage(
   userId: string,
@@ -438,7 +425,6 @@ export async function deleteOwnedMessage(
       .select({
         id: ChatMessages.id,
         role: ChatMessages.role,
-        createdAt: ChatMessages.createdAt,
       })
       .from(ChatMessages)
       .where(
@@ -458,7 +444,7 @@ export async function deleteOwnedMessage(
       .where(
         and(
           eq(ChatMessages.conversationId, conversationId),
-          messageIsBefore(targetMessage),
+          messageIsBefore({ id: targetMessage.id, conversationId }),
         ),
       )
       .orderBy(
@@ -470,7 +456,10 @@ export async function deleteOwnedMessage(
 
     const deleteFilter = and(
       eq(ChatMessages.conversationId, conversationId),
-      or(eq(ChatMessages.id, targetMessage.id), messageIsAfter(targetMessage)),
+      or(
+        eq(ChatMessages.id, targetMessage.id),
+        messageIsAfter({ id: targetMessage.id, conversationId }),
+      ),
     );
     const imageRows = await tx
       .select({ imageUploadId: Attachments.attachmentId })

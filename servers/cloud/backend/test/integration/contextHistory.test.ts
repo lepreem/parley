@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Sql } from "postgres";
 import {
   afterAll,
@@ -169,11 +169,13 @@ describe.skipIf(!testState.databaseUrl)("context history in PostgreSQL", () => {
       {
         audioUploadId: firstAudioId,
         content: "First transcript",
+        segments: [],
         charCount: 16,
       },
       {
         audioUploadId: secondAudioId,
         content: "Second transcript",
+        segments: [],
         charCount: 17,
       },
     ]);
@@ -293,5 +295,56 @@ describe.skipIf(!testState.databaseUrl)("context history in PostgreSQL", () => {
     expect((await read(known, answerId)).map((message) => message.id)).toEqual([
       questionId,
     ]);
+  });
+
+  it("edits by the stored microsecond time, not JavaScript's millisecond one", async () => {
+    // Three messages in one millisecond: an earlier reply, then a question
+    // and its reply, which share one time to the microsecond.
+    const earlierReplyId = randomUUID();
+    const editedId = randomUUID();
+    const editedReplyId = randomUUID();
+    const at = (time: string) => sql`${time}::timestamptz`;
+    await db.insert(ChatMessages).values([
+      {
+        id: earlierReplyId,
+        role: "assistant",
+        content: "Earlier",
+        conversationId,
+        createdAt: at("2026-10-21T00:00:04.000100Z"),
+      },
+      {
+        id: editedId,
+        role: "user",
+        content: "Edit me",
+        conversationId,
+        createdAt: at("2026-10-21T00:00:04.000500Z"),
+      },
+      {
+        id: editedReplyId,
+        role: "assistant",
+        content: "Reply",
+        conversationId,
+        createdAt: at("2026-10-21T00:00:04.000500Z"),
+      },
+    ]);
+
+    const result = await messages.deleteOwnedMessage(
+      userId,
+      conversationId,
+      editedId,
+    );
+
+    expect(result).toMatchObject({
+      status: "deleted",
+      lastMessageId: earlierReplyId,
+    });
+    expect(new Set(result?.status === "deleted" ? result.ids : [])).toEqual(
+      new Set([editedId, editedReplyId]),
+    );
+    const left = await db
+      .select({ id: ChatMessages.id })
+      .from(ChatMessages)
+      .where(eq(ChatMessages.conversationId, conversationId));
+    expect(left.map((row) => row.id)).toContain(earlierReplyId);
   });
 });

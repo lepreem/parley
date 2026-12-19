@@ -22,10 +22,7 @@ export const jobStatuses = [
   "completed",
   "failed",
 ] as const;
-/**
- * What a job's audio came from. Unlike status, it isn't checked in the
- * database; the enum only types the column.
- */
+/** What a job's audio came from. */
 const jobSources = ["audio", "video", "youtube"] as const;
 const attachmentKinds = ["image", "audio"] as const;
 const chatRoles = ["user", "assistant"] as const;
@@ -103,6 +100,7 @@ export const AudioTranscriptionJobs = sqliteTable(
   },
   (table) => [
     check("audio_transcription_jobs_status", oneOf(table.status, jobStatuses)),
+    check("audio_transcription_jobs_source", oneOf(table.source, jobSources)),
   ],
 );
 

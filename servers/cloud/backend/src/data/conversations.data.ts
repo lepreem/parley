@@ -82,14 +82,11 @@ export const CLAIM_LEASE_MS = 10 * 60 * 1000;
 
 /**
  * No turn is holding this conversation: either nothing claimed it, or the
- * claim is old enough to assume the process holding it is gone. A row
- * predating this column has no timestamp and counts as expired — nobody can
- * release it either.
+ * claim is old enough to assume the process holding it is gone.
  */
 function claimIsFreeOrExpired(): SQL | undefined {
   return or(
     isNull(Conversations.activeTurnClaimToken),
-    isNull(Conversations.activeTurnClaimedAt),
     lt(
       Conversations.activeTurnClaimedAt,
       new Date(Date.now() - CLAIM_LEASE_MS),

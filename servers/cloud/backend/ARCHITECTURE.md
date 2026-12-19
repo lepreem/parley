@@ -158,13 +158,13 @@ order. There is no second job pipeline: the prompt contains the linked
 transcripts plus whatever the user types, and the reply streams over the same
 SSE endpoint every other chat turn uses.
 
-**Audio is kept for a week, a YouTube job's not at all.** Once a job has
-its transcript nothing on the server reads its audio, so the hourly storage
-sweep (`src/recurring/storageSweep.ts`) marks it deleted in the ledger
+**Audio is kept for a week.** Once a job has its transcript nothing on the
+server reads its audio, so the hourly storage sweep
+(`src/recurring/storageSweep.ts`) marks it deleted in the ledger
 (`markFinishedAudioDeleted`) and then removes it like any other unused object:
-a YouTube job's as soon as it's transcribed, since the video plays from
-YouTube; any other finished job's, failed ones included, a week after its
-upload, which is also how long a dead-lettered job's audio stays to replay.
+any finished job's, failed ones included, a week after its upload, which is
+also how long a dead-lettered job's audio stays to replay. A YouTube job has
+no audio: its transcript is the video's captions.
 The job and its transcript stay. Until then the client plays the audio from
 `GET /jobs/transcribe/:audioUploadId/audio`, a signed link, or null once the
 ledger no longer has it confirmed. After that it plays the copy it keeps in
