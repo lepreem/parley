@@ -20,7 +20,7 @@ describe("a reply's claims, renewed while it runs", () => {
   const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
   it("keeps a long reply's conversation claimed past the lease", async () => {
-    const { id } = await data.conversations.createConversation();
+    const { id } = (await data.conversations.createConversation())!;
     await data.conversations.claimConversationTurn(id, null, "reply-1");
 
     // A reply an hour long, renewing as it goes.
@@ -37,7 +37,7 @@ describe("a reply's claims, renewed while it runs", () => {
   });
 
   it("still lets a claim lapse once nothing renews it", async () => {
-    const { id } = await data.conversations.createConversation();
+    const { id } = (await data.conversations.createConversation())!;
     await data.conversations.claimConversationTurn(id, null, "reply-1");
 
     later(CLAIM_LEASE_MS + 1);

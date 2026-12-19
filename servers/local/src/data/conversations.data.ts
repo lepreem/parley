@@ -1,7 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  exists,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import {
   Conversations,
+  Projects,
   DEFAULT_CONVERSATION_TITLE,
   db,
   type Executor,
@@ -14,6 +25,7 @@ const conversationColumns = {
   updatedAt: Conversations.updatedAt,
   lastMessageId: Conversations.lastMessageId,
   activeTurnClaimToken: Conversations.activeTurnClaimToken,
+  projectId: Conversations.projectId,
 };
 
 export type ConversationRow = Pick<
@@ -189,13 +201,63 @@ export async function completeConversationTurn(
 }
 
 /** Omitting `title` leaves the column to its DB default. */
-export async function createConversation(title?: string) {
+/**
+ * Omitting `title` leaves the column to its DB default. Null when `projectId`
+ * names no project: the foreign key refuses it.
+ */
+export async function createConversation({
+  title,
+  projectId,
+}: { title?: string; projectId?: string } = {}) {
+  try {
+    const [row] = await db
+      .insert(Conversations)
+      .values({
+        ...(title !== undefined ? { title } : {}),
+        ...(projectId !== undefined ? { projectId } : {}),
+      })
+      .returning(conversationColumns);
+    return row ?? null;
+  } catch (error) {
+    if (projectId !== undefined && isForeignKeyFailure(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * Puts the chat in a project, or in none. Null when either doesn't exist.
+ * Moving isn't activity, so the chat keeps its place in the list.
+ */
+export async function moveConversation(
+  conversationId: string,
+  projectId: string | null,
+) {
   const [row] = await db
-    .insert(Conversations)
-    .values(title !== undefined ? { title } : {})
+    .update(Conversations)
+    .set({ projectId, updatedAt: sql`${Conversations.updatedAt}` })
+    .where(
+      and(
+        eq(Conversations.id, conversationId),
+        projectId === null
+          ? undefined
+          : exists(
+              db
+                .select({ id: Projects.id })
+                .from(Projects)
+                .where(eq(Projects.id, projectId)),
+            ),
+      ),
+    )
     .returning(conversationColumns);
 
-  return row;
+  return row ?? null;
+}
+
+function isForeignKeyFailure(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (cause.message.includes("FOREIGN KEY constraint failed")) return true;
+  }
+  return false;
 }
 
 export async function renameConversation(

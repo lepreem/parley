@@ -16,7 +16,7 @@ import { useToast } from "../toast/useToast";
 
 /**
  * Whether this section offers projects: the server has them and the user's
- * tier may use them. Guests and the local server get none.
+ * tier may use them. Guests get none.
  */
 export function useProjectsOffered(): boolean {
   const server = useServer();

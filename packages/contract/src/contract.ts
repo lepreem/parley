@@ -25,10 +25,7 @@ export type Conversation = {
   title: string;
   createdAt: string;
   updatedAt: string;
-  /**
-   * The project it's in, or null for none. Absent from a server without
-   * projects: the local one, for now.
-   */
+  /** The project it's in, or null for none. */
   projectId?: string | null;
 };
 
@@ -42,8 +39,6 @@ export type CreateConversationBody = { conversationTitle?: string };
 export type RenameConversationBody = { conversationTitle: string };
 
 /* ---------------------------------------------------------------- projects */
-
-// Only the cloud server has projects, for now.
 
 /**
  * A group of conversations, and instructions every one of them is answered

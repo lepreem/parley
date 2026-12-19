@@ -52,8 +52,8 @@ function isGeneral(model: DeepgramModel): boolean {
  * recently (nova-3-general, until a nova-4-general comes), from
  * newestVersions' batch builds. Its domain siblings (medical, pharma) only add
  * specialist vocabulary, which nobody uploading a file knows to ask for, and
- * Deepgram detects the language whichever it is. Undefined while the catalog
- * has no general model.
+ * Deepgram's multilingual mode covers whatever language is spoken. Undefined
+ * while the catalog has no general model.
  */
 export function currentModel(data: TranscribeModelData): string | undefined {
   return Object.values(data)

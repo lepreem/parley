@@ -32,7 +32,7 @@ function ApprovalCard({
 }) {
   const { always } = approval;
   return (
-    <div className="rounded-lg border border-line bg-surface p-4">
+    <div className="animate-rise-in rounded-xl border border-line bg-surface p-4 shadow-sm">
       <p className="text-sm font-medium text-ink">
         {approval.program} wants to use {approval.toolName}
       </p>

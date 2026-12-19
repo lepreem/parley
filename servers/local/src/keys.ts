@@ -23,6 +23,9 @@ export const CTX_KEYS = {
   q: "q",
 
   conversationTitle: "conversationTitle",
+  projectId: "projectId",
+  projectName: "name",
+  projectInstructions: "instructions",
 
   messageContent: "messageContent",
   messageAttachmentsIds: "attachments",

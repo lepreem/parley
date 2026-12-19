@@ -1,10 +1,13 @@
 import type { MessageSource } from "@parley/contract";
 import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
+import type { TranscriptLabel } from "@parley/server-kit/transcription/promptBlock";
 import {
   Attachments,
+  AudioTranscriptionJobs,
   ChatMessageAttachmentLinks,
   ChatMessages,
   Conversations,
+  TranscriptContents,
   db,
   type Executor,
   type StoredSession,
@@ -25,6 +28,7 @@ const messageColumns = {
   chosenModelId: ChatMessages.chosenModelId,
   stopped: ChatMessages.stopped,
   sources: ChatMessages.sources,
+  reasoning: ChatMessages.reasoning,
   conversationId: ChatMessages.conversationId,
   createdAt: ChatMessages.createdAt,
 };
@@ -75,41 +79,67 @@ export async function findConversationMessages(conversationId: string) {
     );
 }
 
-/** Where the conversation's last reply, or the last before a message, left off. */
-export type LastReply = {
-  /** Null for a reply whose session isn't known. */
-  session: StoredSession | null;
-  /** The session ends at this reply, so a turn can simply go on with it. */
-  atHead: boolean;
+/**
+ * Where a turn picks up a program's session, and what the chat holds that the
+ * session doesn't: the messages written since that program's last reply, while
+ * another program ran the chat, or before the app kept sessions at all.
+ */
+export type ResumePoint = {
+  /** That program's last reply in the chat; null when it has none. */
+  reply: {
+    session: StoredSession;
+    /** The session ends at this reply, so a turn can simply go on with it. */
+    atHead: boolean;
+  } | null;
+  /** Oldest first. Empty when the program's reply is the chat's last. */
+  missed: MissedMessage[];
+};
+
+export type MissedMessage = {
+  role: MessageRow["role"];
+  content: string;
+  /** The model that wrote a reply; null for the person's messages. */
+  chosenModelId: string | null;
+  transcripts: { content: string; label: TranscriptLabel }[];
+  imageUploadIds: { uploadId: string; mimeType: string }[];
 };
 
 /**
- * The reply a turn follows: the conversation's last, or for an edit the last
- * before the message it replaces. Null when the turn is the first.
+ * Only messages before `beforeMessageId`, when an edit replaces it. Same order
+ * as messageIsOn: created_at, then role_order, then id.
  */
-export async function findLastReply(
+function beforeBound(conversationId: string, beforeMessageId?: string) {
+  if (beforeMessageId === undefined) return undefined;
+  return sql`(
+      ${ChatMessages.createdAt},
+      ${ChatMessages.roleOrder},
+      ${ChatMessages.id}
+    ) < (
+      select
+        bound.${sql.identifier(ChatMessages.createdAt.name)},
+        bound.${sql.identifier(ChatMessages.roleOrder.name)},
+        bound.${sql.identifier(ChatMessages.id.name)}
+      from ${ChatMessages} as bound
+      where bound.${sql.identifier(ChatMessages.id.name)} = ${beforeMessageId}
+        and bound.${sql.identifier(ChatMessages.conversationId.name)} = ${conversationId}
+    )`;
+}
+
+/**
+ * Where `program` picks the chat up: its last reply (before the edited
+ * message, for an edit), and everything after that it hasn't seen.
+ */
+export async function findResumePoint(
   conversationId: string,
+  program: string,
   beforeMessageId?: string,
-): Promise<LastReply | null> {
-  // Same order as messageIsOn: created_at, then role_order, then id.
-  const bound =
-    beforeMessageId === undefined
-      ? undefined
-      : sql`(
-          ${ChatMessages.createdAt},
-          ${ChatMessages.roleOrder},
-          ${ChatMessages.id}
-        ) < (
-          select
-            bound.${sql.identifier(ChatMessages.createdAt.name)},
-            bound.${sql.identifier(ChatMessages.roleOrder.name)},
-            bound.${sql.identifier(ChatMessages.id.name)}
-          from ${ChatMessages} as bound
-          where bound.${sql.identifier(ChatMessages.id.name)} = ${beforeMessageId}
-            and bound.${sql.identifier(ChatMessages.conversationId.name)} = ${conversationId}
-        )`;
-  const [row] = await db
+): Promise<ResumePoint> {
+  const bound = beforeBound(conversationId, beforeMessageId);
+  const [reply] = await db
     .select({
+      id: ChatMessages.id,
+      roleOrder: ChatMessages.roleOrder,
+      createdAt: ChatMessages.createdAt,
       session: ChatMessages.session,
       sessionAtHead: Conversations.sessionAtHead,
     })
@@ -119,6 +149,7 @@ export async function findLastReply(
       and(
         eq(ChatMessages.conversationId, conversationId),
         eq(ChatMessages.role, "assistant"),
+        sql`json_extract(${ChatMessages.session}, '$.program') = ${program}`,
         bound,
       ),
     )
@@ -128,12 +159,105 @@ export async function findLastReply(
       desc(ChatMessages.id),
     )
     .limit(1);
-  if (!row) return null;
+
+  const missed = await findMissedMessages(conversationId, reply, bound);
   return {
-    session: row.session,
-    // What an edit follows isn't where the session ends: the edited message is.
-    atHead: row.sessionAtHead && beforeMessageId === undefined,
+    reply: reply?.session
+      ? {
+          session: reply.session,
+          // What an edit follows isn't where the session ends: the edited
+          // message is. Nor is a reply other messages came after.
+          atHead:
+            reply.sessionAtHead &&
+            beforeMessageId === undefined &&
+            missed.length === 0,
+        }
+      : null,
+    missed,
   };
+}
+
+async function findMissedMessages(
+  conversationId: string,
+  after: MessageCursor | undefined,
+  bound: ReturnType<typeof beforeBound>,
+): Promise<MissedMessage[]> {
+  const rows = await db
+    .select({
+      id: ChatMessages.id,
+      role: ChatMessages.role,
+      content: ChatMessages.content,
+      chosenModelId: ChatMessages.chosenModelId,
+      attachmentId: Attachments.attachmentId,
+      kind: Attachments.kind,
+      mimeType: Attachments.mimeType,
+      name: Attachments.fileName,
+      transcript: TranscriptContents.content,
+      source: AudioTranscriptionJobs.source,
+      youtubeVideoId: AudioTranscriptionJobs.youtubeVideoId,
+    })
+    .from(ChatMessages)
+    .leftJoin(
+      ChatMessageAttachmentLinks,
+      eq(ChatMessageAttachmentLinks.messageId, ChatMessages.id),
+    )
+    .leftJoin(
+      Attachments,
+      eq(Attachments.attachmentId, ChatMessageAttachmentLinks.attachmentId),
+    )
+    .leftJoin(
+      TranscriptContents,
+      eq(TranscriptContents.audioUploadId, Attachments.attachmentId),
+    )
+    .leftJoin(
+      AudioTranscriptionJobs,
+      eq(AudioTranscriptionJobs.audioUploadId, Attachments.attachmentId),
+    )
+    .where(
+      and(
+        eq(ChatMessages.conversationId, conversationId),
+        after ? messageIsAfter(after) : undefined,
+        bound,
+      ),
+    )
+    .orderBy(
+      asc(ChatMessages.createdAt),
+      asc(ChatMessages.roleOrder),
+      asc(ChatMessages.id),
+      asc(ChatMessageAttachmentLinks.position),
+    );
+
+  const byId = new Map<string, MissedMessage>();
+  for (const row of rows) {
+    let message = byId.get(row.id);
+    if (!message) {
+      message = {
+        role: row.role,
+        content: row.content,
+        chosenModelId: row.role === "assistant" ? row.chosenModelId : null,
+        transcripts: [],
+        imageUploadIds: [],
+      };
+      byId.set(row.id, message);
+    }
+    if (row.attachmentId === null || row.name === null) continue;
+    if (row.kind === "image" && row.mimeType) {
+      message.imageUploadIds.push({
+        uploadId: row.attachmentId,
+        mimeType: row.mimeType,
+      });
+    } else if (row.transcript !== null && row.source !== null) {
+      message.transcripts.push({
+        content: row.transcript,
+        label: {
+          name: row.name,
+          source: row.source,
+          youtubeVideoId: row.youtubeVideoId,
+        },
+      });
+    }
+  }
+  return [...byId.values()];
 }
 
 async function createMessage(
@@ -144,6 +268,7 @@ async function createMessage(
     chosenModelId?: string;
     stopped?: boolean;
     sources?: MessageSource[];
+    reasoning?: string;
     session?: StoredSession | null;
   },
   executor: Executor = db,
@@ -290,6 +415,7 @@ export async function persistAndUnclaimChatTurn(turn: {
   /** The reply was stopped partway, so `assistantContent` is what came. */
   stopped?: boolean;
   sources?: MessageSource[];
+  reasoning?: string;
   /** Where the reply left its program's session, when that's known. */
   session: StoredSession | null;
   conversationTitle?: string;
@@ -312,6 +438,7 @@ export async function persistAndUnclaimChatTurn(turn: {
           chosenModelId: turn.chosenModelId,
           stopped: turn.stopped ?? false,
           sources: turn.sources ?? [],
+          reasoning: turn.reasoning ?? "",
           session: turn.session,
           conversationId: turn.conversationId,
         },

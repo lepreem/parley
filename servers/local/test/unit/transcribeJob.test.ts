@@ -56,7 +56,7 @@ describe("handleTranscribeJob", () => {
     mocks.filePath.mockReturnValue("/data/audios/audio-file");
     mocks.transcribeAI.mockRejectedValue(new Error("Whisper failed"));
     mocks.unclaimAndResetAudioJob.mockResolvedValue(true);
-    mocks.failAudioJob.mockResolvedValue(undefined);
+    mocks.failAudioJob.mockResolvedValue(true);
   });
 
   describe("a job deleted while it's worked on", () => {
@@ -218,6 +218,22 @@ describe("handleTranscribeJob", () => {
 
     // The reason is shown next to the file's name, so it can't be the raw
     // error ("Whisper failed").
+    it("tells the page the job is over", async () => {
+      await handleTranscribeJob(audioInput, lastAttempt);
+
+      expect(mocks.publish).toHaveBeenCalledWith("transcribe_done", {
+        audioUploadId,
+      });
+    });
+
+    it("tells nobody when a later attempt holds the job", async () => {
+      mocks.failAudioJob.mockResolvedValue(false);
+
+      await handleTranscribeJob(audioInput, lastAttempt);
+
+      expect(mocks.publish).not.toHaveBeenCalled();
+    });
+
     it("records a general reason for the user", async () => {
       await handleTranscribeJob(audioInput, lastAttempt);
 

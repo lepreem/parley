@@ -6,6 +6,7 @@ import type {
   ChatModel,
   PermissionMode,
   ReasoningEffort,
+  ReplyActivity,
   ToolApproval,
 } from "@parley/contract";
 import { withTimeout } from "@parley/server-kit/runtime/withTimeout";
@@ -270,6 +271,7 @@ function resumeArgs(resumeFrom: ResumeFrom | undefined) {
 function chatArgs(
   model: string,
   resumeFrom: ResumeFrom | undefined,
+  instructions: string,
   effort: ReasoningEffort | undefined,
   webSearch: boolean,
   asksPermission: boolean,
@@ -281,6 +283,12 @@ function chatArgs(
     "--model",
     model,
     ...resumeArgs(resumeFrom),
+    // The thinking summaries its terminal shows with showThinkingSummaries.
+    // Headless, it sends them empty unless asked; its help doesn't list this.
+    "--thinking-display",
+    "summarized",
+    // Added to its own system prompt, never in place of it.
+    ...(instructions ? ["--append-system-prompt", instructions] : []),
     webSearch ? "--allowedTools" : "--disallowedTools",
     "WebSearch",
     // It has no "none": turning thinking off is an environment variable.
@@ -329,7 +337,11 @@ function claudeEnv(effort: ReasoningEffort | undefined): NodeJS.ProcessEnv {
 type OutputLine =
   | {
       type: "stream_event";
-      event: { type: string; delta?: { type: string; text?: string } };
+      event: {
+        type: string;
+        delta?: { type: string; text?: string; thinking?: string };
+        content_block?: { type: string; name?: string };
+      };
     }
   | {
       type: "assistant";
@@ -426,8 +438,16 @@ type RunSettings = {
    */
   interruptible: boolean;
   onText: (text: string) => void | Promise<void>;
+  onReasoning: (text: string) => void;
+  onActivity: (activity: ReplyActivity) => void;
   onSource: (url: unknown, title: unknown) => void;
   askPermission: AskPermission | undefined;
+};
+
+/** Claude Code's web tools, and what the app shows while one runs. */
+const WEB_TOOLS: Record<string, ReplyActivity> = {
+  WebSearch: "searching",
+  WebFetch: "reading",
 };
 
 /**
@@ -445,6 +465,8 @@ async function run(
     abortSignal,
     interruptible,
     onText,
+    onReasoning,
+    onActivity,
     onSource,
     askPermission,
   }: RunSettings,
@@ -496,6 +518,9 @@ async function run(
   let result: Extract<OutputLine, { type: "result" }> | undefined;
   /** A tool ran since the last text, so the next is a new paragraph. */
   let afterTool = false;
+  let thought = false;
+  /** A new thinking block, so its first piece starts a new paragraph. */
+  let newThought = false;
 
   try {
     for await (const line of createInterface({ input: child.stdout })) {
@@ -520,6 +545,28 @@ async function run(
         output.event.type === "message_start"
       ) {
         afterTool = answer !== "";
+      } else if (
+        output.type === "stream_event" &&
+        output.event.type === "content_block_start"
+      ) {
+        const block = output.event.content_block;
+        if (block?.type === "thinking") newThought = thought;
+        const activity =
+          block?.type === "tool_use" && block.name
+            ? WEB_TOOLS[block.name]
+            : undefined;
+        if (activity) onActivity(activity);
+      } else if (
+        output.type === "stream_event" &&
+        output.event.type === "content_block_delta" &&
+        output.event.delta?.type === "thinking_delta" &&
+        output.event.delta.thinking
+      ) {
+        onReasoning(
+          `${newThought ? "\n\n" : ""}${output.event.delta.thinking}`,
+        );
+        thought = true;
+        newThought = false;
       } else if (
         output.type === "stream_event" &&
         output.event.type === "content_block_delta" &&
@@ -572,6 +619,7 @@ function chat(
     args: chatArgs(
       model,
       options.resumeFrom,
+      options.instructions,
       options.effort,
       options.webSearch,
       !!options.askPermission,
@@ -585,6 +633,8 @@ function chat(
     abortSignal: options.abortSignal,
     interruptible: true,
     onText: options.onText,
+    onReasoning: options.onReasoning,
+    onActivity: options.onActivity,
     onSource: options.onSource,
     askPermission: options.askPermission,
   });
@@ -821,6 +871,8 @@ export const claudeCode: ChatAdapter = {
       abortSignal,
       interruptible: false,
       onText: () => {},
+      onReasoning: () => {},
+      onActivity: () => {},
       onSource: () => {},
       askPermission: undefined,
     });

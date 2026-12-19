@@ -141,7 +141,10 @@ function options(extra: Partial<ChatRunOptions> = {}): ChatRunOptions {
   return {
     abortSignal: new AbortController().signal,
     resumeFrom: undefined,
+    instructions: "",
     onText: () => {},
+    onReasoning: () => {},
+    onActivity: () => {},
     effort: undefined,
     webSearch: false,
     onSource: () => {},
@@ -295,6 +298,28 @@ describe("codex.chat", () => {
     expect(server.runs[0]?.options.cwd).toBe(homedir());
   });
 
+  it("adds a project's instructions to its own, on a new thread or an old one", async () => {
+    const point = { program: "Codex", id: "t1", at: "u0" };
+    const server = codexServer();
+
+    await codex.chat("codex/gpt-6", HI, options({ instructions: "Cite." }));
+    await codex.chat(
+      "codex/gpt-6",
+      HI,
+      options({ instructions: "Cite.", resumeFrom: { point, branch: false } }),
+    );
+
+    expect(sentTo(server, "thread/start", 0)).toMatchObject({
+      developerInstructions: "Cite.",
+    });
+    expect(sentTo(server, "thread/start", 0)).not.toHaveProperty(
+      "baseInstructions",
+    );
+    expect(sentTo(server, "thread/resume", 1)).toMatchObject({
+      developerInstructions: "Cite.",
+    });
+  });
+
   it("hands over the new message alone, with the chosen effort", async () => {
     const server = codexServer();
 
@@ -409,6 +434,62 @@ describe("codex.chat", () => {
     expect(onSource.mock.calls).toEqual([
       ["https://a.example", "A"],
       ["https://b.example", undefined],
+    ]);
+  });
+
+  it("says when the model searches the web or opens a page", async () => {
+    const started = (action: unknown) => ({
+      method: "item/started",
+      params: { item: { type: "webSearch", id: "w1", query: "", action } },
+    });
+    codexServer({
+      script: ({ emit, complete }) => {
+        emit(started(null));
+        emit(started({ type: "openPage", url: null }));
+        emit(delta("Here."));
+        complete();
+      },
+    });
+    const onActivity = vi.fn();
+
+    await codex.chat(
+      "codex/gpt-6",
+      HI,
+      options({ webSearch: true, onActivity }),
+    );
+
+    expect(onActivity.mock.calls).toEqual([["searching"], ["reading"]]);
+  });
+
+  it("passes its reasoning on apart from the answer, a part per paragraph", async () => {
+    const summary = (delta: string, summaryIndex: number) => ({
+      method: "item/reasoning/summaryTextDelta",
+      params: {
+        threadId: "t1",
+        turnId: "u1",
+        itemId: "r1",
+        delta,
+        summaryIndex,
+      },
+    });
+    codexServer({
+      script: ({ emit, complete }) => {
+        emit(summary("Looking", 0));
+        emit(summary(" closer", 0));
+        emit(summary("Done", 1));
+        emit(delta("Here."));
+        complete();
+      },
+    });
+    const onReasoning = vi.fn();
+
+    const reply = await codex.chat("codex/gpt-6", HI, options({ onReasoning }));
+
+    expect(reply.text).toBe("Here.");
+    expect(onReasoning.mock.calls).toEqual([
+      ["Looking"],
+      [" closer"],
+      ["\n\nDone"],
     ]);
   });
 });

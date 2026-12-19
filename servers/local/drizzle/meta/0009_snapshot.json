@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1d25a4c3-39a5-4d54-82b8-53ab54d14da1",
+  "id": "72af833d-4ed3-44c6-9471-34f7f4043ed1",
   "prevId": "f0b1f98a-d93a-4bbe-a8d4-40c474fe2afa",
   "tables": {
     "attachment_turn_reservations": {
@@ -200,10 +200,6 @@
         "audio_transcription_jobs_status": {
           "name": "audio_transcription_jobs_status",
           "value": "\"audio_transcription_jobs\".\"status\" in ('queued', 'processing', 'completed', 'failed')"
-        },
-        "audio_transcription_jobs_source": {
-          "name": "audio_transcription_jobs_source",
-          "value": "\"audio_transcription_jobs\".\"source\" in ('audio', 'video', 'youtube')"
         }
       }
     },
@@ -337,6 +333,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'[]'"
+        },
+        "reasoning": {
+          "name": "reasoning",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
         },
         "created_at": {
           "name": "created_at",

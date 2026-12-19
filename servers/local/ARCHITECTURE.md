@@ -76,8 +76,8 @@ run of its own.
 
 The program owns the conversation. A chat is one Claude Code session or one
 Codex thread, kept by the program where it keeps the person's own: an adapter
-is handed the new message and where the last reply left that session
-(`resumeFrom`), never the conversation, so the app has no say in what the model
+is handed the new message and where its last reply left that session
+(`resumeFrom`), never the conversation it already holds, so the app has no say in what the model
 sees of it or when it's compacted. What the app saves is for showing on screen,
 and each assistant message carries its place in the session
 (`chat_messages.session`).
@@ -89,11 +89,27 @@ and each assistant message carries its place in the session
   `conversations.session_at_head` says whether the session ends at the last
   saved reply. Claude Code branches with `--resume-session-at`, which its help
   doesn't list; Codex with `thread/fork`.
+- **A project's instructions** are added to the program's own on every run:
+  Claude Code's `--append-system-prompt`, Codex's `developerInstructions`. They
+  aren't part of the session, so a changed instruction counts from the next
+  message.
+- **Thinking** streams as each program shows it in a terminal: Claude Code's
+  thinking summaries, which headless it sends only with `--thinking-display
+summarized` (also missing from its help), and Codex's reasoning summaries.
+  It's saved with the reply (`chat_messages.reasoning`). A web search or page
+  read shows as the reply's activity.
 - **Stop** interrupts the program as Esc does in its terminal, so it records the
   partial reply itself. One that doesn't end in five seconds is killed.
-- **Another program** can't go on with a chat, so a model of the other one is
-  refused. So is a chat whose session the program has deleted: the app keeps no
-  copy to start over from.
+- **Another program** can take a chat over. Each program goes on from its own
+  last reply in the chat (`findResumePoint`), branching from it when other
+  messages came after, or starts a session when it has never answered there.
+  The messages its session doesn't hold, from the other program or from before
+  the app kept sessions, go ahead of the new message as text, with their
+  transcripts and images (`src/ai/chat/handoff.ts`). Only each reply's text
+  goes: the app never saw the other program's tool calls. From then on the
+  session holds them like anything else, and the program compacts them as it
+  likes. A chat whose session the program has deleted is refused: the app
+  doesn't rebuild one.
 
 The app's own small jobs, like titles, run as a plain model with no tools,
 settings or saved session, since they read text they shouldn't act on: Claude

@@ -48,7 +48,7 @@ export function PermissionPicker({
         onClick={() => setOpen((isOpen) => !isOpen)}
         aria-label="Choose what chats may do without asking"
         aria-expanded={open}
-        className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] transition-colors hover:bg-hover ${
+        className={`press flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] hover:bg-hover ${
           allowsAll ? "text-live" : "text-muted hover:text-ink"
         }`}
       >
@@ -60,7 +60,7 @@ export function PermissionPicker({
       {open && (
         <div
           ref={menuRef}
-          className="absolute bottom-full left-0 z-30 mb-2 sm:bottom-10 sm:mb-0 w-64 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl"
+          className="absolute bottom-full left-0 z-30 mb-2 origin-bottom-left animate-pop-in sm:bottom-10 sm:mb-0 w-64 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl"
         >
           {OPTIONS.map((option) => (
             <button

@@ -34,6 +34,15 @@ export const tableStubs = {
     lastMessageId: "last_message_id",
     sessionAtHead: "session_at_head",
     activeTurnClaimToken: "active_turn_claim_token",
+    projectId: "project_id",
+  },
+
+  Projects: {
+    id: "id",
+    name: "name",
+    instructions: "instructions",
+    createdAt: "created_at",
+    updatedAt: "updated_at",
   },
 
   ChatMessages: {

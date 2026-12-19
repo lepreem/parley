@@ -25,5 +25,6 @@ export async function deleteAllRows(
   db: Awaited<ReturnType<typeof inMemoryDbModule>>["db"],
 ) {
   await db.delete(schema.Conversations);
+  await db.delete(schema.Projects);
   await db.delete(schema.Attachments);
 }
