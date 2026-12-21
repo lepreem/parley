@@ -51,8 +51,11 @@ export async function handleYoutubeCaptionsJob(
     return;
   }
 
-  await completeAudioJob(audioUploadId, delivery, async () => ({
-    ...captions,
+  // Corrected once the job is claimed, so a job another worker holds, or one
+  // deleted meanwhile, isn't paid for twice.
+  await completeAudioJob(audioUploadId, delivery, async (_job, cancelled) => ({
+    segments: await youtubeCaptions.cleanCaptions(captions.segments, cancelled),
+    language: captions.language,
     fromCaptions: true,
   }));
 }

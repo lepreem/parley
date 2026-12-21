@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   failAudioJobById: vi.fn(),
   fetchCaptions: vi.fn(),
   completeAudioJob: vi.fn(),
+  cleanCaptions: vi.fn(),
   sendEvent: vi.fn(),
 }));
 
@@ -23,6 +24,10 @@ vi.mock("../../src/youtubeCaptions/supadata", async (importOriginal) => ({
     typeof import("../../src/youtubeCaptions/supadata")
   >()),
   fetchCaptions: mocks.fetchCaptions,
+}));
+
+vi.mock("../../src/youtubeCaptions/cleanup", () => ({
+  cleanCaptions: mocks.cleanCaptions,
 }));
 
 vi.mock("../../src/transcription/audioJob", () => ({
@@ -63,8 +68,19 @@ describe("handleYoutubeCaptionsJob", () => {
       delivery,
       expect.any(Function),
     );
+    const cleaned = [{ start: 0, end: 2, text: "Never gonna give you up." }];
+    mocks.cleanCaptions.mockResolvedValue(cleaned);
+    const cancelled = new AbortController().signal;
     const transcriptOf = mocks.completeAudioJob.mock.calls[0]![2];
-    expect(await transcriptOf()).toEqual({ ...captions, fromCaptions: true });
+    expect(await transcriptOf({}, cancelled)).toEqual({
+      segments: cleaned,
+      language: "en",
+      fromCaptions: true,
+    });
+    expect(mocks.cleanCaptions).toHaveBeenCalledWith(
+      captions.segments,
+      cancelled,
+    );
     expect(mocks.failAudioJobById).not.toHaveBeenCalled();
   });
 
