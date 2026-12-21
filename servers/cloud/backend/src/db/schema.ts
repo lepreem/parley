@@ -362,8 +362,10 @@ export const AttachmentTurnReservations = pgTable(
  * worker inserts it on completion, so its presence means "ready".
  *
  * - content: the text the model and the user read, with a timestamp at each
- *   paragraph (transcriptText in @parley/server-kit/transcription/transcript).
- * - segments: what the transcriber heard, with when.
+ *   paragraph, and who spoke it when more than one person does (transcriptText
+ *   in @parley/server-kit/transcription/transcript).
+ * - segments: what the transcriber heard, with when, and with who when
+ *   Deepgram transcribed it.
  * - language: the BCP-47 tag of the language it's in ("de", "ar-JO"), as
  *   Deepgram detected it or the captions were labelled; null when neither
  *   named one.

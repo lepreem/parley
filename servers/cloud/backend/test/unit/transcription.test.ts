@@ -54,7 +54,13 @@ describe("transcribe", () => {
 
   /** A Deepgram answer whose utterances hold `words`, spoken by `language`. */
   function heard(
-    words: { text: string; start: number; end: number; confidence: number }[],
+    words: {
+      text: string;
+      start: number;
+      end: number;
+      confidence: number;
+      speaker?: number;
+    }[],
     languages: string[] = [],
   ) {
     return {
@@ -174,6 +180,61 @@ describe("transcribe", () => {
     ]);
     // Four of the seven words kept are Arabic.
     expect(language).toBe("ar");
+  });
+
+  it("asks the multilingual pass, and only it, who is speaking", async () => {
+    mockTranscribeUrl.mockResolvedValue({
+      results: {
+        channels: [{ alternatives: [{ languages: ["en"] }] }],
+        utterances: [
+          { start: 0, end: 1, transcript: "Hi.", speaker: 0 },
+          { start: 1.2, end: 2, transcript: "Hello.", speaker: 1 },
+        ],
+      },
+    });
+
+    const { segments } = await transcription.transcribe(
+      "nova-3-general",
+      "https://audio",
+      stillWanted,
+    );
+
+    expect(segments).toEqual([
+      { start: 0, end: 1, text: "Hi.", speaker: 0 },
+      { start: 1.2, end: 2, text: "Hello.", speaker: 1 },
+    ]);
+    expect(mockTranscribeUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ language: "multi", diarize_model: "latest" }),
+      expect.anything(),
+    );
+  });
+
+  it("gives the Arabic pass's words the speaker of the multilingual words under them", async () => {
+    const multi = heard([
+      { text: "Hey", start: 0, end: 0.3, confidence: 0.9, speaker: 0 },
+      { text: "یا", start: 0.4, end: 0.6, confidence: 0.5, speaker: 1 },
+    ]);
+    const arabic = heard([
+      { text: "يا", start: 0.4, end: 0.6, confidence: 0.95 },
+    ]);
+    mockTranscribeUrl.mockImplementation(async ({ language }) =>
+      language === "ar" ? arabic : multi,
+    );
+
+    const { segments } = await transcription.transcribe(
+      "nova-3-general",
+      "https://audio",
+      stillWanted,
+    );
+
+    expect(segments).toEqual([
+      { start: 0, end: 0.3, text: "Hey", speaker: 0 },
+      { start: 0.4, end: 0.6, text: "يا", speaker: 1 },
+    ]);
+    expect(mockTranscribeUrl).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ diarize_model: expect.anything() }),
+      expect.anything(),
+    );
   });
 
   it("is empty, in no language, when nothing was said", async () => {

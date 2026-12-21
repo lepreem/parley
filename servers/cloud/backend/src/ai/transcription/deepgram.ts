@@ -36,7 +36,12 @@ export type Transcription = {
 
 /** Deepgram's answer to one request, with only what transcribe reads. */
 type Pass = {
-  utterances: { start?: number; end?: number; transcript?: string }[];
+  utterances: {
+    start?: number;
+    end?: number;
+    transcript?: string;
+    speaker?: number;
+  }[];
   words: Word[];
   languages: string[];
 };
@@ -47,6 +52,7 @@ type Word = {
   confidence: number;
   word: string;
   punctuated_word?: string;
+  speaker?: number;
 };
 
 /**
@@ -63,6 +69,12 @@ type Word = {
  * Latin letters, so a recording with both scripts in it is heard a second
  * time as Arabic and the two are put together word by word (mergeArabic).
  * That pass is billed again, but only for such recordings.
+ *
+ * Deepgram also tells the people speaking apart (diarization), free on
+ * recorded audio, so each segment says who spoke it. Only the multilingual
+ * pass does: two passes would number the same people differently, so the
+ * Arabic pass's words take the speaker of the multilingual words they lie
+ * over (speakerFrom).
  */
 export async function transcribe(
   model: string,
@@ -78,7 +90,10 @@ export async function transcribe(
   }
 
   const asArabic = await listen(model, audioUrl, "ar", abortSignal);
-  const merged = mergeArabic(heard.words, asArabic.words);
+  const merged = mergeArabic(
+    heard.words,
+    speakerFrom(heard.words, asArabic.words),
+  );
   return { segments: wordSegments(merged), language: mergedLanguage(merged) };
 }
 
@@ -95,6 +110,7 @@ async function listen(
       language,
       smart_format: true,
       utterances: true,
+      ...(language === "multi" && { diarize_model: "latest" }),
     },
     {
       timeoutInSeconds: TRANSCRIBE_TIMEOUT_SECONDS,
@@ -122,6 +138,7 @@ async function listen(
         confidence: word.confidence ?? 0,
         word: word.word ?? "",
         punctuated_word: word.punctuated_word,
+        speaker: word.speaker,
       })),
     ),
     languages: languagesOf(response.results.channels[0]?.alternatives?.[0]),
@@ -190,6 +207,31 @@ function mergedLanguage(words: Word[]): string {
   return arabic.length * 2 > words.length ? "ar" : "en";
 }
 
+/**
+ * The Arabic pass's words, each with the speaker of the multilingual word it
+ * overlaps most, or else the one nearest it in time. Both passes heard the
+ * same recording, so a word's timing says who spoke it.
+ */
+function speakerFrom(multi: Word[], arabic: Word[]): Word[] {
+  if (!multi.some((word) => word.speaker !== undefined)) return arabic;
+
+  return arabic.map((word) => {
+    let best: Word | undefined;
+    let bestScore = -Infinity;
+    for (const other of multi) {
+      if (other.speaker === undefined) continue;
+      // Overlap in seconds; a gap counts as negative overlap.
+      const score =
+        Math.min(word.end, other.end) - Math.max(word.start, other.start);
+      if (score > bestScore) {
+        best = other;
+        bestScore = score;
+      }
+    }
+    return { ...word, speaker: best?.speaker };
+  });
+}
+
 function mostlyOverlap(a: Word, b: Word): boolean {
   const overlap = Math.min(a.end, b.end) - Math.max(a.start, b.start);
   const shorter = Math.min(a.end - a.start, b.end - b.start);
@@ -201,12 +243,14 @@ function utteranceSegments(pass: Pass): TranscriptSegment[] {
     start: utterance.start ?? 0,
     end: utterance.end ?? utterance.start ?? 0,
     text: utterance.transcript ?? "",
+    ...(utterance.speaker !== undefined && { speaker: utterance.speaker }),
   }));
 }
 
 /**
- * Merged words, grouped into segments where the speaker pauses, the way
- * Deepgram splits its utterances (0.8 seconds of silence by default).
+ * Merged words, grouped into segments where the speaker pauses or someone else
+ * speaks, the way Deepgram splits its utterances (0.8 seconds of silence by
+ * default).
  */
 const UTTERANCE_PAUSE_SECONDS = 0.8;
 
@@ -218,12 +262,18 @@ function wordSegments(words: Word[]): TranscriptSegment[] {
     if (
       current &&
       previous &&
+      word.speaker === previous.speaker &&
       word.start - previous.end < UTTERANCE_PAUSE_SECONDS
     ) {
       current.text += ` ${spelling(word)}`;
       current.end = word.end;
     } else {
-      segments.push({ start: word.start, end: word.end, text: spelling(word) });
+      segments.push({
+        start: word.start,
+        end: word.end,
+        text: spelling(word),
+        ...(word.speaker !== undefined && { speaker: word.speaker }),
+      });
     }
     previous = word;
   }

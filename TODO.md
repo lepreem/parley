@@ -113,6 +113,9 @@ server does: on its 2 vCores, a long file would slow the whole site.
   OpenRouter wants the bytes.
 - **Keep the timestamps and language.** Ask for `verbose_json` with segment
   timestamps, and check what it reports against `Transcription`.
+- **Speakers would be lost.** Deepgram labels who speaks (`speaker` on each
+  segment, "Speaker 2:" in the text); Whisper doesn't. Decide whether that's
+  acceptable or needs a separate diarization step before moving.
 - **Share the call with dictation** (`transcribeDictation` in `dictation.ts`):
   until now the two have had little in common. Decide whether files spend
   from `OPENROUTER_DICTATION_API_KEY`, the main key or one of their own.

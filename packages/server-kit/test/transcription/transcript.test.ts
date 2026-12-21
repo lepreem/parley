@@ -81,6 +81,28 @@ describe("transcriptText", () => {
     ).toBe("[0:00] First.\n\n[2:05] Second.");
   });
 
+  it("says who speaks, from 1, when more than one person does", () => {
+    expect(
+      transcriptText([
+        { start: 0, end: 1, text: "Ready?", speaker: 0 },
+        // No pause, but someone else: a new paragraph.
+        { start: 1.1, end: 2, text: "Yes.", speaker: 1 },
+        { start: 2.1, end: 3, text: "Go.", speaker: 0 },
+      ]),
+    ).toBe(
+      "[0:00] Speaker 1: Ready?\n\n[0:01] Speaker 2: Yes.\n\n[0:02] Speaker 1: Go.",
+    );
+  });
+
+  it("names no one when one person speaks throughout", () => {
+    expect(
+      transcriptText([
+        { start: 0, end: 1, text: "Alone.", speaker: 0 },
+        { start: 5, end: 6, text: "Still.", speaker: 0 },
+      ]),
+    ).toBe("[0:00] Alone.\n\n[0:05] Still.");
+  });
+
   it("is empty when nothing was said", () => {
     expect(transcriptText([])).toBe("");
   });
