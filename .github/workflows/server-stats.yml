@@ -1,0 +1,45 @@
+name: Server stats
+
+# Prints how much memory, CPU and disk the VPS has and uses. Only reads. Run
+# it by hand from the Actions tab.
+#
+# This repo is public, and so are its logs: containers that aren't Parley's or
+# the proxy's are counted, never named.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  stats:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Read the numbers
+        env:
+          SERVER: deploy@${{ vars.DEPLOY_HOST }}
+        run: |
+          ssh "$SERVER" sh -s <<'STATS'
+          echo "CPUs: $(nproc), load: $(cut -d' ' -f1-3 /proc/loadavg)"
+          free -m
+          df -h / | awk '{ print $2, $3, $4, $5 }'
+          docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' |
+            awk '/^(parley|proxy)-/ { print; next } { others++ } END { print "other containers:", others + 0 }'
+          # The most each has used since it started, disk cache included.
+          for name in $(docker ps --format '{{.Names}}' | grep -E '^(parley|proxy)-'); do
+            id=$(docker inspect -f '{{.Id}}' "$name")
+            peak=$(cat "/sys/fs/cgroup/system.slice/docker-$id.scope/memory.peak" 2> /dev/null || echo 0)
+            echo "$name peak: $((peak / 1048576)) MiB, started $(docker inspect -f '{{.State.StartedAt}}' "$name")"
+          done
+          STATS
