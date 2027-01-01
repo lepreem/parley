@@ -12,7 +12,7 @@ services:
   postgres:
     # Supabase's major version. The data survives on the named volume; to start
     # over, `docker volume rm parley_postgres-data` with the container removed.
-    image: postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     environment:
       - POSTGRES_USER=parley
       - POSTGRES_PASSWORD=parley
