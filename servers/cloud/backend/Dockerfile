@@ -10,9 +10,9 @@
 # Bun only installs packages and runs the build scripts. Everything runs on
 # Node, and the image that ships has no Bun in it.
 
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS bun
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS bun
 
-FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS node
+FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS node
 
 # Every workspace's manifest, which Bun checks the lockfile against even when
 # installing only one of them. Installs skip lifecycle scripts: the root's
